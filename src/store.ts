@@ -261,6 +261,18 @@ export const actions = {
       movements: [mov, ...state.movements],
     });
   },
+  importBackup(rawJson: string) {
+    const parsed = JSON.parse(rawJson) as Partial<AppState>;
+    if (!Array.isArray(parsed.parts)) {
+      throw new Error("Arquivo de backup inválido: lista de peças ausente.");
+    }
+    commit({
+      parts: parsed.parts,
+      cart: typeof parsed.cart === "object" && parsed.cart !== null ? parsed.cart : {},
+      sales: Array.isArray(parsed.sales) ? parsed.sales : [],
+      movements: Array.isArray(parsed.movements) ? parsed.movements : [],
+    });
+  },
   clearCatalog() {
     commit({ parts: [], cart: {}, sales: [], movements: [] });
   },

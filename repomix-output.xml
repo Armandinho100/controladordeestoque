@@ -206,151 +206,6 @@ describe("searchParts", () => {
 });
 </file>
 
-<file path="src/domain/search.ts">
-import type { Part } from "./types";
-
-/** Minúsculas, sem acento, só letras/números/espaço. */
-export function normalize(text: string): string {
-  return text
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
-}
-
-/** Distância de edição limitada: devolve `max + 1` se passar do limite. */
-export function editDistance(a: string, b: string, max = 2): number {
-  if (a === b) return 0;
-  if (Math.abs(a.length - b.length) > max) return max + 1;
-  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const cur = [i];
-    let rowMin = i;
-    for (let j = 1; j <= b.length; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
-      rowMin = Math.min(rowMin, cur[j]);
-    }
-    if (rowMin > max) return max + 1;
-    prev = cur;
-  }
-  return prev[b.length];
-}
-
-/** Apelidos comuns de balcão. Chave e valor já normalizados. */
-const SYNONYMS: Record<string, string> = {
-  patilha: "pastilha",
-  pastilhas: "pastilha",
-  lona: "pastilha",
-  discos: "disco",
-  filtros: "filtro",
-  velas: "vela",
-  amortecedores: "amortecedor",
-  correias: "correia",
-  oleo: "oleo",
-};
-
-const isYear = (t: string) => /^(19|20)\d{2}$/.test(t);
-
-interface Indexed {
-  part: Part;
-  words: string[];
-  codes: string[];
-  vehicleText: string[];
-}
-
-function indexPart(part: Part): Indexed {
-  const words = normalize(`${part.name} ${part.brand}`).split(" ").filter(Boolean);
-  const codes = [part.sku, part.barcode ?? "", ...part.oem].map((c) => normalize(c).replace(/ /g, ""));
-  const vehicleText = part.applications.flatMap((v) =>
-    normalize(`${v.make} ${v.model} ${v.engine ?? ""}`).split(" ").filter(Boolean),
-  );
-  return { part, words, codes, vehicleText };
-}
-
-function scoreToken(token: string, ix: Indexed): number {
-  if (isYear(token)) {
-    const y = Number(token);
-    const fits = ix.part.applications.some((v) => y >= v.yearFrom && y <= v.yearTo);
-    return fits ? 5 : ix.part.applications.length === 0 ? 1 : 0;
-  }
-  const compact = token.replace(/ /g, "");
-  let best = 0;
-
-  for (const code of ix.codes) {
-    if (!code) continue;
-    if (code === compact) best = Math.max(best, 100);
-    else if (compact.length >= 3 && code.startsWith(compact)) best = Math.max(best, 60);
-    else if (compact.length >= 4 && code.includes(compact)) best = Math.max(best, 35);
-  }
-  for (const w of ix.words) {
-    if (w === token) best = Math.max(best, 30);
-    else if (token.length >= 2 && w.startsWith(token)) best = Math.max(best, 22);
-    else if (token.length >= 4 && editDistance(w, token, token.length >= 7 ? 2 : 1) <= (token.length >= 7 ? 2 : 1)) {
-      best = Math.max(best, 15);
-    }
-  }
-  for (const w of ix.vehicleText) {
-    if (w === token) best = Math.max(best, 20);
-    else if (token.length >= 2 && w.startsWith(token)) best = Math.max(best, 12);
-    else if (token.length >= 4 && editDistance(w, token, 1) <= 1) best = Math.max(best, 8);
-  }
-  return best;
-}
-
-export interface SearchOptions {
-  onlyInStock?: boolean;
-  limit?: number;
-}
-
-export interface SearchHit {
-  part: Part;
-  score: number;
-}
-
-/**
- * Busca universal: todas as palavras da consulta precisam bater em algum campo
- * (nome, marca, códigos, veículo). Tolera erro de digitação e acento.
- * Empate: quem tem saldo vem primeiro.
- */
-export function searchParts(parts: Part[], query: string, opts: SearchOptions = {}): SearchHit[] {
-  const q = normalize(query);
-  const tokens = q
-    .split(" ")
-    .filter(Boolean)
-    .map((t) => SYNONYMS[t] ?? t);
-  const pool = opts.onlyInStock ? parts.filter((p) => p.stock > 0) : parts;
-  if (tokens.length === 0) {
-    return pool.slice(0, opts.limit ?? 50).map((part) => ({ part, score: 0 }));
-  }
-  const hits: SearchHit[] = [];
-  for (const part of pool) {
-    const ix = indexPart(part);
-    let total = 0;
-    let ok = true;
-    for (const t of tokens) {
-      const s = scoreToken(t, ix);
-      if (s <= 0) {
-        ok = false;
-        break;
-      }
-      total += s;
-    }
-    if (ok) hits.push({ part, score: total });
-  }
-  hits.sort((a, b) => b.score - a.score || Number(b.part.stock > 0) - Number(a.part.stock > 0) || a.part.price - b.part.price);
-  return hits.slice(0, opts.limit ?? 50);
-}
-
-/** Primeira peça equivalente que tem saldo, para sugerir quando a original falta. */
-export function findInStockEquivalent(part: Part, all: Part[]): Part | undefined {
-  return part.equivalentIds
-    .map((id) => all.find((p) => p.id === id))
-    .find((p): p is Part => !!p && p.stock > 0);
-}
-</file>
-
 <file path="src/domain/seed.ts">
 import type { Part, Vehicle } from "./types";
 
@@ -638,278 +493,6 @@ export interface Movement {
 }
 </file>
 
-<file path="src/screens/Balcao.tsx">
-import { useEffect, useMemo, useRef, useState } from "react";
-import { suggestCompanions } from "../domain/companions";
-import { findInStockEquivalent, searchParts } from "../domain/search";
-import { brl, InsufficientStockError } from "../domain/stock";
-import type { PaymentMethod } from "../domain/types";
-import { actions, useAppState } from "../store";
-import { Icon, StockBadge } from "../ui";
-
-const PAYMENTS: { id: PaymentMethod; label: string }[] = [
-  { id: "dinheiro", label: "Dinheiro" },
-  { id: "pix", label: "Pix" },
-  { id: "cartao", label: "Cartão" },
-];
-
-export function Balcao() {
-  const { parts, cart } = useAppState();
-  const [query, setQuery] = useState("");
-  const [onlyStock, setOnlyStock] = useState(false);
-  const [payment, setPayment] = useState<PaymentMethod>("pix");
-  const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const hits = useMemo(() => searchParts(parts, query, { onlyInStock: onlyStock }), [parts, query, onlyStock]);
-  const lines = useMemo(
-    () =>
-      Object.entries(cart)
-        .map(([id, qty]) => ({ part: parts.find((p) => p.id === id), qty }))
-        .filter((l): l is { part: NonNullable<typeof l.part>; qty: number } => !!l.part && l.qty > 0),
-    [cart, parts],
-  );
-  const total = lines.reduce((s, l) => s + l.part.price * l.qty, 0);
-  const units = lines.reduce((s, l) => s + l.qty, 0);
-  const suggestions = useMemo(() => suggestCompanions(cart, parts), [cart, parts]);
-
-  /** Botão da linha: adiciona, ou leva ao equivalente quando a peça falta. */
-  const actionFor = (part: (typeof parts)[number], addClass = "") => {
-    if (part.stock > 0) {
-      const full = (cart[part.id] ?? 0) >= part.stock;
-      return (
-        <button className={`btn ${addClass}`} disabled={full} onClick={() => actions.addToCart(part.id)}>
-          <Icon.Plus />
-          {full ? "No limite" : "Adicionar"}
-        </button>
-      );
-    }
-    const equiv = findInStockEquivalent(part, parts);
-    return (
-      <button className="btn btn-dashed" disabled={!equiv} onClick={() => equiv && setQuery(equiv.sku)}>
-        {equiv ? "Ver equivalente em estoque" : "Sem equivalente"}
-      </button>
-    );
-  };
-
-  const finalize = () => {
-    if (lines.length === 0) return;
-    try {
-      const sale = actions.finalizeSale(payment);
-      setToast({ text: `Venda de ${brl(sale.total)} concluída. Estoque atualizado.` });
-    } catch (e) {
-      setToast({ text: e instanceof InsufficientStockError ? e.message : "Não foi possível concluir a venda.", error: true });
-    }
-  };
-  const finalizeRef = useRef(finalize);
-  finalizeRef.current = finalize;
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
-      if (e.key === "/" && !typing) {
-        e.preventDefault();
-        inputRef.current?.focus();
-        inputRef.current?.select();
-      } else if (e.key === "F4") {
-        e.preventDefault();
-        finalizeRef.current();
-      } else if (e.key === "Escape" && document.activeElement === inputRef.current) {
-        setQuery("");
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3500);
-    return () => clearTimeout(t);
-  }, [toast]);
-
-  return (
-    <div className="balcao">
-      <section className="stack" aria-label="Busca de peças">
-        <div className="stack" style={{ gap: 8 }}>
-          <label htmlFor="q" className="muted" style={{ fontSize: 13, fontWeight: 600 }}>
-            Buscar peça, veículo, código OEM ou código de barras
-          </label>
-          <div className="search">
-            <Icon.Search />
-            <input
-              id="q"
-              ref={inputRef}
-              type="search"
-              autoFocus
-              autoComplete="off"
-              placeholder="ex.: pastilha gol 2010"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => {
-                // Leitor de código de barras USB digita o código e envia Enter.
-                if (e.key === "Enter" && hits.length === 1 && hits[0].part.stock > 0) {
-                  actions.addToCart(hits[0].part.id);
-                  setQuery("");
-                }
-              }}
-            />
-            <span className="kbd" aria-hidden="true">/</span>
-          </div>
-        </div>
-
-        <div className="chips">
-          <button className="chip" aria-pressed={onlyStock} onClick={() => setOnlyStock((v) => !v)}>
-            Só com saldo
-          </button>
-          <span className="muted" style={{ marginLeft: "auto", fontSize: 13 }} aria-live="polite">
-            {hits.length} {hits.length === 1 ? "resultado" : "resultados"} · dados de exemplo
-          </span>
-        </div>
-
-        {hits.length === 0 ? (
-          <div className="empty">
-            Nada encontrado para “{query}”.
-            <br />
-            Tente só o nome da peça, o veículo ou parte do código.
-          </div>
-        ) : (
-          <>
-          <ul className="rcards only-mobile" aria-label="Resultados">
-            {hits.map(({ part }) => {
-              const equiv = part.stock <= 0 ? findInStockEquivalent(part, parts) : undefined;
-              return (
-                <li className="rcard" key={part.id}>
-                  <div className="rcard-top">
-                    <span className="part-name">{part.name}</span>
-                    <strong style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{brl(part.price)}</strong>
-                  </div>
-                  <div className="part-meta"><span className="mono">{part.sku}</span> · {part.brand}</div>
-                  <div className="rcard-mid">
-                    <StockBadge part={part} />
-                    {part.stock > 0 ? (
-                      <span className="muted" style={{ fontSize: 13 }}>Prateleira <strong className="mono" style={{ color: "var(--text)" }}>{part.shelf}</strong></span>
-                    ) : equiv ? (
-                      <span className="equiv" style={{ margin: 0 }}>Equivalente: {equiv.sku}</span>
-                    ) : null}
-                  </div>
-                  {actionFor(part, "add")}
-                </li>
-              );
-            })}
-          </ul>
-          <div className="table-wrap only-desktop">
-            <table className="t">
-              <thead>
-                <tr>
-                  <th scope="col" style={{ width: "38%" }}>Peça</th>
-                  <th scope="col" style={{ width: "11%" }}>Local</th>
-                  <th scope="col" style={{ width: "18%" }}>Saldo</th>
-                  <th scope="col" className="num" style={{ width: "14%" }}>Preço</th>
-                  <th scope="col" style={{ width: "19%" }}><span className="sr-only">Ação</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {hits.map(({ part }) => {
-                  const equiv = part.stock <= 0 ? findInStockEquivalent(part, parts) : undefined;
-                  return (
-                    <tr key={part.id}>
-                      <th scope="row">
-                        <div className="part-name">{part.name}</div>
-                        <div className="part-meta">
-                          <span className="mono">{part.sku}</span> · {part.brand}
-                        </div>
-                        {equiv && <div className="equiv">Equivalente em estoque: {equiv.sku}</div>}
-                      </th>
-                      <td className="mono">{part.stock > 0 ? part.shelf : "—"}</td>
-                      <td><StockBadge part={part} /></td>
-                      <td className="num price">{brl(part.price)}</td>
-                      <td className="num">{actionFor(part)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          </>
-        )}
-      </section>
-
-      <aside className="cart" aria-label="Venda atual">
-        <div className="cart-head">
-          <h2>Venda atual</h2>
-          <span className="muted" style={{ fontSize: 13 }}>{units === 1 ? "1 item" : `${units} itens`}</span>
-        </div>
-
-        {lines.length === 0 ? (
-          <div className="muted" style={{ padding: "32px 20px", textAlign: "center", lineHeight: 1.5 }}>
-            Nenhum item na venda.
-            <br />
-            Busque uma peça e toque em Adicionar.
-          </div>
-        ) : (
-          lines.map(({ part, qty }) => (
-            <div className="line" key={part.id}>
-              <div className="line-row">
-                <div className="part-name" style={{ fontSize: 14 }}>{part.name}</div>
-                <strong style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{brl(part.price * qty)}</strong>
-              </div>
-              <div className="line-row">
-                <span className="muted mono" style={{ fontSize: 12 }}>{part.sku} · {part.brand}</span>
-                <div className="qty">
-                  <button aria-label={`Diminuir ${part.name}`} onClick={() => actions.decFromCart(part.id)}>−</button>
-                  <span>{qty}</span>
-                  <button aria-label={`Aumentar ${part.name}`} disabled={qty >= part.stock} onClick={() => actions.addToCart(part.id)}>+</button>
-                </div>
-              </div>
-            </div>
-          ))
-        )}
-
-        {suggestions.length > 0 && (
-          <div className="suggest">
-            <h3>Quem leva isso costuma levar</h3>
-            <div className="chips">
-              {suggestions.map((s) => (
-                <button key={s.id} className="chip" onClick={() => actions.addToCart(s.id)}>
-                  + {s.name.split(" ").slice(0, 3).join(" ")} · {brl(s.price)}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="cart-foot">
-          <div className="total">
-            <span className="muted">Total</span>
-            <strong>{brl(total)}</strong>
-          </div>
-          <div className="pay" role="group" aria-label="Forma de pagamento">
-            {PAYMENTS.map((p) => (
-              <button key={p.id} aria-pressed={payment === p.id} onClick={() => setPayment(p.id)}>{p.label}</button>
-            ))}
-          </div>
-          <button className="btn btn-primary" disabled={lines.length === 0} onClick={finalize}>
-            Finalizar venda <span className="kbd">F4</span>
-          </button>
-          {lines.length > 0 && (
-            <button className="btn" style={{ borderColor: "var(--border)" }} onClick={() => actions.clearCart()}>
-              Limpar venda
-            </button>
-          )}
-        </div>
-      </aside>
-
-      {toast && (
-        <div className={toast.error ? "toast error" : "toast"} role="status">
-          {toast.text}
-        </div>
-      )}
-    </div>
-  );
-}
-</file>
-
 <file path="src/screens/Contar.tsx">
 import { useMemo, useRef, useState } from "react";
 import { searchParts } from "../domain/search";
@@ -1042,189 +625,6 @@ createRoot(document.getElementById("root") as HTMLElement).render(
     <App />
   </StrictMode>,
 );
-</file>
-
-<file path="src/styles.css">
-/* Paleta A: Oficina Moderna */
-:root {
-  --primary: #1f2933;
-  --accent: #ff6a13;
-  --on-accent: #1f2933;
-  --bg: #f5f6f7;
-  --surface: #ffffff;
-  --text: #111827;
-  --text-2: #5b6770;
-  --border: #d9dee2;
-  --ok-bg: #e3f4ea;
-  --ok-fg: #14663a;
-  --low-bg: #fcf1d8;
-  --low-fg: #7a4f00;
-  --out-bg: #fbe4e4;
-  --out-fg: #a12a2a;
-  --header-fg: #c9d1d8;
-  --radius: 12px;
-  --font: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --primary: #0d1115;
-    --accent: #ff7a2e;
-    --bg: #12171c;
-    --surface: #1b222a;
-    --text: #e8ecef;
-    --text-2: #9aa7b1;
-    --border: #2d3742;
-    --ok-bg: #16372a;
-    --ok-fg: #7be0a6;
-    --low-bg: #3b2f12;
-    --low-fg: #f0c25e;
-    --out-bg: #402020;
-    --out-fg: #ff9b9b;
-    color-scheme: dark;
-  }
-}
-
-* { box-sizing: border-box; }
-html, body, #root { height: 100%; }
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font);
-  font-size: 15px;
-  -webkit-font-smoothing: antialiased;
-}
-button, input { font: inherit; color: inherit; }
-button { cursor: pointer; }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
-.mono { font-family: var(--mono); }
-.muted { color: var(--text-2); }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-
-/* Shell */
-.app { min-height: 100%; display: flex; flex-direction: column; }
-.topbar {
-  background: var(--primary); color: #fff;
-  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 10px 24px;
-}
-.brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 18px; }
-.brand-mark { width: 40px; height: 40px; border-radius: 8px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
-.nav { display: flex; gap: 8px; flex: 1 1 auto; }
-.nav a {
-  display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: 8px;
-  color: var(--header-fg); font-weight: 500; text-decoration: none;
-}
-.nav a:hover { background: rgba(255,255,255,.08); color: #fff; }
-.nav a[aria-current="page"] { background: var(--accent); color: var(--on-accent); font-weight: 700; }
-.status { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.1); font-size: 13px; font-weight: 500; }
-.dot { width: 8px; height: 8px; border-radius: 50%; background: #3dd68c; }
-.dot.off { background: #ff9b9b; }
-.page { padding: 24px; display: flex; flex-direction: column; gap: 16px; flex: 1; }
-
-/* Controls */
-.search { position: relative; display: flex; align-items: center; }
-.search svg { position: absolute; left: 16px; color: var(--primary); pointer-events: none; }
-@media (prefers-color-scheme: dark) { .search svg { color: var(--text); } }
-.search input {
-  width: 100%; height: 56px; padding: 0 56px 0 48px; font-size: 18px; font-weight: 500;
-  background: var(--surface); border: 2px solid var(--accent); border-radius: var(--radius);
-}
-.kbd { padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); font-family: var(--mono); font-size: 13px; color: var(--text-2); }
-.search .kbd { position: absolute; right: 16px; }
-.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.chip { height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font-weight: 500; }
-.chip[aria-pressed="true"] { background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600; }
-.btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 16px;
-  border-radius: 8px; border: 1px solid var(--text); background: var(--surface); font-weight: 600;
-}
-.btn:disabled { opacity: .45; cursor: not-allowed; }
-.btn-primary { height: 56px; width: 100%; border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 17px; font-weight: 700; padding: 0 20px; }
-.btn-dashed { border-style: dashed; border-color: var(--text-2); }
-
-/* Badges */
-.badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
-.badge.ok { background: var(--ok-bg); color: var(--ok-fg); }
-.badge.low { background: var(--low-bg); color: var(--low-fg); }
-.badge.out { background: var(--out-bg); color: var(--out-fg); }
-
-/* Balcão layout */
-.balcao { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; align-items: start; }
-.stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.table-wrap { overflow-x: auto; position: relative; }
-.only-mobile { display: none; }
-.rcards { list-style: none; margin: 0; padding: 0; flex-direction: column; gap: 12px; }
-.rcard { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
-.rcard-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-.rcard-mid { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.rcard .btn { width: 100%; height: 48px; }
-.rcard .btn.add { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
-table.t { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 640px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: clip; }
-.t th, .t td { padding: 12px 16px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
-.t thead th { font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .4px; }
-.t tbody tr:last-child > * { border-bottom: 0; }
-.t .num { text-align: right; font-variant-numeric: tabular-nums; }
-.t th[scope="row"] { font-weight: 400; }
-.part-name { font-weight: 600; font-size: 15px; }
-.part-meta { margin-top: 2px; font-size: 13px; color: var(--text-2); }
-.equiv { margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--ok-fg); }
-.price { font-weight: 600; font-size: 15px; }
-.empty { padding: 40px 16px; text-align: center; color: var(--text-2); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); }
-
-.cart { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); display: flex; flex-direction: column; position: sticky; top: 16px; }
-.cart-head { display: flex; justify-content: space-between; align-items: baseline; padding: 16px 20px; border-bottom: 1px solid var(--border); }
-.cart-head h2 { margin: 0; font-size: 18px; }
-.line { display: flex; flex-direction: column; gap: 8px; padding: 12px 20px; border-bottom: 1px solid var(--border); }
-.line-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.qty { display: flex; align-items: center; }
-.qty button { width: 44px; height: 44px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); font-size: 20px; font-weight: 600; }
-.qty span { width: 32px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
-.suggest { padding: 16px 20px; border-bottom: 1px solid var(--border); background: var(--bg); display: flex; flex-direction: column; gap: 8px; }
-.suggest h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .4px; }
-.cart-foot { padding: 16px 20px; display: flex; flex-direction: column; gap: 16px; }
-.total { display: flex; justify-content: space-between; align-items: baseline; }
-.total strong { font-size: 30px; font-variant-numeric: tabular-nums; }
-.pay { display: flex; gap: 8px; }
-.pay button { flex: 1; height: 44px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); font-weight: 600; }
-.pay button[aria-pressed="true"] { background: var(--primary); color: #fff; border-color: var(--primary); }
-.btn-primary .kbd { margin-left: auto; background: rgba(31,41,51,.14); border: 0; color: inherit; }
-.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 88px; background: var(--primary); color: #fff; padding: 12px 20px; border-radius: 10px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.25); z-index: 10; }
-.toast.error { background: var(--out-fg); color: #fff; }
-
-/* Estoque / contagem */
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 16px; }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 20px; display: flex; flex-direction: column; gap: 4px; }
-.card .label { font-size: 13px; font-weight: 600; color: var(--text-2); }
-.card .value { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.count-box { max-width: 460px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
-.stepper { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.stepper button { width: 64px; height: 64px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); font-size: 30px; font-weight: 600; }
-.stepper button.plus { background: var(--primary); color: #fff; border-color: var(--primary); }
-.stepper output { flex: 1; text-align: center; font-size: 48px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
-.notice { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 10px; font-weight: 600; font-size: 14px; }
-
-/* Celular: menu vira barra inferior, tudo em coluna */
-@media (max-width: 900px) {
-  .balcao { grid-template-columns: minmax(0, 1fr); }
-  .only-desktop { display: none; }
-  .rcards.only-mobile { display: flex; }
-  .cart { position: static; }
-  .topbar { padding: 10px 16px; }
-  .page { padding: 16px; padding-bottom: 96px; }
-  .status { display: none; }
-  .nav {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; gap: 0;
-    background: var(--surface); border-top: 1px solid var(--border);
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-  .nav a { flex: 1; flex-direction: column; justify-content: center; gap: 4px; height: 68px; border-radius: 0; font-size: 12px; color: var(--text-2); }
-  .nav a:hover { background: transparent; color: var(--text); }
-  .nav a[aria-current="page"] { background: transparent; color: var(--text); box-shadow: inset 0 3px 0 var(--accent); }
-  .toast { bottom: 96px; }
-}
 </file>
 
 <file path="src/ui.tsx">
@@ -1390,6 +790,192 @@ src/styles.css  tokens da Paleta A
 }
 </file>
 
+<file path="src/domain/search.ts">
+import type { Part } from "./types";
+
+/** Minúsculas, sem acento, só letras/números/espaço. */
+export function normalize(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** Distância de edição limitada: devolve `max + 1` se passar do limite. */
+export function editDistance(a: string, b: string, max = 2): number {
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      rowMin = Math.min(rowMin, cur[j]);
+    }
+    if (rowMin > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/** Apelidos comuns de balcão e oficina. Chave e valor já normalizados. */
+const SYNONYMS: Record<string, string> = {
+  patilha: "pastilha",
+  pastilhas: "pastilha",
+  lona: "pastilha",
+  lonas: "pastilha",
+  discos: "disco",
+  filtros: "filtro",
+  velas: "vela",
+  amortecedores: "amortecedor",
+  correias: "correia",
+  oleo: "oleo",
+  relacao: "corrente",
+  transmissao: "corrente",
+  kit: "corrente",
+  camara: "camara",
+  pneus: "pneu",
+  cabos: "cabo",
+  manete: "manete",
+  manetes: "manete",
+  retrovisor: "espelho",
+  retrovisores: "espelho",
+};
+
+const isYear = (t: string) => /^(19|20)\d{2}$/.test(t);
+
+interface Indexed {
+  part: Part;
+  words: string[];
+  codes: string[];
+  vehicleText: string[];
+}
+
+function indexPart(part: Part): Indexed {
+  const words = normalize(`${part.name} ${part.brand}`).split(" ").filter(Boolean);
+  const codes = [part.sku, part.barcode ?? "", ...part.oem].map((c) => normalize(c).replace(/ /g, ""));
+  const vehicleText = part.applications.flatMap((v) =>
+    normalize(`${v.make} ${v.model} ${v.engine ?? ""}`).split(" ").filter(Boolean),
+  );
+  return { part, words, codes, vehicleText };
+}
+
+function scoreToken(token: string, ix: Indexed): number {
+  if (isYear(token)) {
+    const y = Number(token);
+    const fits = ix.part.applications.some((v) => y >= v.yearFrom && y <= v.yearTo);
+    return fits ? 5 : ix.part.applications.length === 0 ? 1 : 0;
+  }
+  const compact = token.replace(/ /g, "");
+  let best = 0;
+
+  for (const code of ix.codes) {
+    if (!code) continue;
+    if (code === compact) best = Math.max(best, 100);
+    else if (compact.length >= 3 && code.startsWith(compact)) best = Math.max(best, 60);
+    else if (compact.length >= 4 && code.includes(compact)) best = Math.max(best, 35);
+  }
+  for (const w of ix.words) {
+    if (w === token) best = Math.max(best, 30);
+    else if (token.length >= 2 && w.startsWith(token)) best = Math.max(best, 22);
+    else if (token.length >= 4 && editDistance(w, token, token.length >= 7 ? 2 : 1) <= (token.length >= 7 ? 2 : 1)) {
+      best = Math.max(best, 15);
+    }
+  }
+  for (const w of ix.vehicleText) {
+    if (w === token) best = Math.max(best, 20);
+    else if (token.length >= 2 && w.startsWith(token)) best = Math.max(best, 12);
+    else if (token.length >= 4 && editDistance(w, token, 1) <= 1) best = Math.max(best, 8);
+  }
+  return best;
+}
+
+export interface SearchOptions {
+  onlyInStock?: boolean;
+  limit?: number;
+}
+
+export interface SearchHit {
+  part: Part;
+  score: number;
+}
+
+/**
+ * Busca universal: todas as palavras da consulta precisam bater em algum campo
+ * (nome, marca, códigos, veículo). Tolera erro de digitação e acento.
+ * Empate: quem tem saldo vem primeiro.
+ */
+export function searchParts(parts: Part[], query: string, opts: SearchOptions = {}): SearchHit[] {
+  const q = normalize(query);
+  const tokens = q
+    .split(" ")
+    .filter(Boolean)
+    .map((t) => SYNONYMS[t] ?? t);
+  const pool = opts.onlyInStock ? parts.filter((p) => p.stock > 0) : parts;
+  if (tokens.length === 0) {
+    return pool.slice(0, opts.limit ?? 50).map((part) => ({ part, score: 0 }));
+  }
+  const hits: SearchHit[] = [];
+  for (const part of pool) {
+    const ix = indexPart(part);
+    let total = 0;
+    let ok = true;
+    for (const t of tokens) {
+      const s = scoreToken(t, ix);
+      if (s <= 0) {
+        ok = false;
+        break;
+      }
+      total += s;
+    }
+    if (ok) hits.push({ part, score: total });
+  }
+  hits.sort((a, b) => b.score - a.score || Number(b.part.stock > 0) - Number(a.part.stock > 0) || a.part.price - b.part.price);
+  return hits.slice(0, opts.limit ?? 50);
+}
+
+/**
+ * Primeira peça equivalente que tem saldo:
+ * 1) vinculada diretamente em `equivalentIds`;
+ * 2) mesma moto/aplicação + mesmo tipo de peça (primeira palavra do nome).
+ */
+export function findInStockEquivalent(part: Part, all: Part[]): Part | undefined {
+  const direct = part.equivalentIds
+    .map((id) => all.find((p) => p.id === id))
+    .find((p): p is Part => !!p && p.stock > 0);
+  if (direct) return direct;
+
+  const partTokens = normalize(part.name)
+    .split(" ")
+    .filter((w) => w.length >= 3)
+    .map((w) => SYNONYMS[w] ?? w);
+  const primaryType = partTokens[0];
+  const appTokens = part.applications
+    .flatMap((v) => normalize(`${v.make} ${v.model} ${v.engine ?? ""}`).split(" "))
+    .filter((w) => w.length >= 2);
+
+  if (!primaryType) return undefined;
+
+  return all.find((candidate) => {
+    if (candidate.id === part.id || candidate.stock <= 0) return false;
+    const candNameTokens = normalize(candidate.name)
+      .split(" ")
+      .map((w) => SYNONYMS[w] ?? w);
+    if (!candNameTokens.includes(primaryType)) return false;
+
+    if (appTokens.length === 0) return true;
+    const candAppText = normalize(
+      candidate.applications.map((v) => `${v.make} ${v.model} ${v.engine ?? ""}`).join(" "),
+    );
+    return appTokens.some((appWord) => candAppText.includes(appWord));
+  });
+}
+</file>
+
 <file path="src/App.tsx">
 import { useEffect, useState } from "react";
 import { Balcao } from "./screens/Balcao";
@@ -1463,6 +1049,196 @@ export function App() {
 }
 </file>
 
+<file path="src/styles.css">
+/* Paleta A: Oficina Moderna */
+:root {
+  --primary: #1f2933;
+  --accent: #ff6a13;
+  --on-accent: #1f2933;
+  --bg: #f5f6f7;
+  --surface: #ffffff;
+  --text: #111827;
+  --text-2: #5b6770;
+  --border: #d9dee2;
+  --ok-bg: #e3f4ea;
+  --ok-fg: #14663a;
+  --low-bg: #fcf1d8;
+  --low-fg: #7a4f00;
+  --out-bg: #fbe4e4;
+  --out-fg: #a12a2a;
+  --header-fg: #c9d1d8;
+  --radius: 12px;
+  --font: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --primary: #0d1115;
+    --accent: #ff7a2e;
+    --bg: #12171c;
+    --surface: #1b222a;
+    --text: #e8ecef;
+    --text-2: #9aa7b1;
+    --border: #2d3742;
+    --ok-bg: #16372a;
+    --ok-fg: #7be0a6;
+    --low-bg: #3b2f12;
+    --low-fg: #f0c25e;
+    --out-bg: #402020;
+    --out-fg: #ff9b9b;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 15px;
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.mono { font-family: var(--mono); }
+.muted { color: var(--text-2); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Shell */
+.app { min-height: 100%; display: flex; flex-direction: column; }
+.topbar {
+  background: var(--primary); color: #fff;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 10px 24px;
+}
+.brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 18px; }
+.brand-mark { width: 40px; height: 40px; border-radius: 8px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
+.nav { display: flex; gap: 8px; flex: 1 1 auto; }
+.nav a {
+  display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: 8px;
+  color: var(--header-fg); font-weight: 500; text-decoration: none;
+}
+.nav a:hover { background: rgba(255,255,255,.08); color: #fff; }
+.nav a[aria-current="page"] { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.status { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.1); font-size: 13px; font-weight: 500; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #3dd68c; }
+.dot.off { background: #ff9b9b; }
+.page { padding: 24px; display: flex; flex-direction: column; gap: 16px; flex: 1; }
+
+/* Controls */
+.search { position: relative; display: flex; align-items: center; }
+.search svg { position: absolute; left: 16px; color: var(--primary); pointer-events: none; }
+@media (prefers-color-scheme: dark) { .search svg { color: var(--text); } }
+.search input {
+  width: 100%; height: 56px; padding: 0 56px 0 48px; font-size: 18px; font-weight: 500;
+  background: var(--surface); border: 2px solid var(--accent); border-radius: var(--radius);
+}
+.kbd { padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); font-family: var(--mono); font-size: 13px; color: var(--text-2); }
+.search .kbd { position: absolute; right: 16px; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chip { height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font-weight: 500; }
+.chip[aria-pressed="true"] { background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 16px;
+  border-radius: 8px; border: 1px solid var(--text); background: var(--surface); font-weight: 600;
+}
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn-primary { height: 56px; width: 100%; border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 17px; font-weight: 700; padding: 0 20px; }
+.btn-dashed {
+  border-style: dashed;
+  border-color: var(--text-2);
+  height: auto;
+  min-height: 44px;
+  padding: 6px 12px;
+  line-height: 1.25;
+}
+
+/* Badges */
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.badge.ok { background: var(--ok-bg); color: var(--ok-fg); }
+.badge.low { background: var(--low-bg); color: var(--low-fg); }
+.badge.out { background: var(--out-bg); color: var(--out-fg); }
+
+/* Balcão layout */
+.balcao { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; align-items: start; }
+.stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.table-wrap { overflow-x: auto; position: relative; }
+.only-mobile { display: none; }
+.rcards { list-style: none; margin: 0; padding: 0; flex-direction: column; gap: 12px; }
+.rcard { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.rcard-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.rcard-mid { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rcard .btn { width: 100%; height: 48px; }
+.rcard .btn.add { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
+table.t { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 640px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: clip; }
+.t th, .t td { padding: 12px 16px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+.t thead th { font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .4px; }
+.t tbody tr:last-child > * { border-bottom: 0; }
+.t .num { text-align: right; font-variant-numeric: tabular-nums; }
+.t th[scope="row"] { font-weight: 400; }
+.part-name { font-weight: 600; font-size: 15px; }
+.part-meta { margin-top: 2px; font-size: 13px; color: var(--text-2); }
+.equiv { margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--ok-fg); }
+.price { font-weight: 600; font-size: 15px; }
+.empty { padding: 40px 16px; text-align: center; color: var(--text-2); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); }
+
+.cart { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); display: flex; flex-direction: column; position: sticky; top: 16px; }
+.cart-head { display: flex; justify-content: space-between; align-items: baseline; padding: 16px 20px; border-bottom: 1px solid var(--border); }
+.cart-head h2 { margin: 0; font-size: 18px; }
+.line { display: flex; flex-direction: column; gap: 8px; padding: 12px 20px; border-bottom: 1px solid var(--border); }
+.line-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.qty { display: flex; align-items: center; }
+.qty button { width: 44px; height: 44px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); font-size: 20px; font-weight: 600; }
+.qty span { width: 32px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.suggest { padding: 16px 20px; border-bottom: 1px solid var(--border); background: var(--bg); display: flex; flex-direction: column; gap: 8px; }
+.suggest h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .4px; }
+.cart-foot { padding: 16px 20px; display: flex; flex-direction: column; gap: 16px; }
+.total { display: flex; justify-content: space-between; align-items: baseline; }
+.total strong { font-size: 30px; font-variant-numeric: tabular-nums; }
+.pay { display: flex; gap: 8px; }
+.pay button { flex: 1; height: 44px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); font-weight: 600; }
+.pay button[aria-pressed="true"] { background: var(--primary); color: #fff; border-color: var(--primary); }
+.btn-primary .kbd { margin-left: auto; background: rgba(31,41,51,.14); border: 0; color: inherit; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 88px; background: var(--primary); color: #fff; padding: 12px 20px; border-radius: 10px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.25); z-index: 10; }
+.toast.error { background: var(--out-fg); color: #fff; }
+
+/* Estoque / contagem */
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 20px; display: flex; flex-direction: column; gap: 4px; }
+.card .label { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.card .value { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.count-box { max-width: 460px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.stepper { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.stepper button { width: 64px; height: 64px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); font-size: 30px; font-weight: 600; }
+.stepper button.plus { background: var(--primary); color: #fff; border-color: var(--primary); }
+.stepper output { flex: 1; text-align: center; font-size: 48px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.notice { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 10px; font-weight: 600; font-size: 14px; }
+
+/* Celular: menu vira barra inferior, tudo em coluna */
+@media (max-width: 900px) {
+  .balcao { grid-template-columns: minmax(0, 1fr); }
+  .only-desktop { display: none; }
+  .rcards.only-mobile { display: flex; }
+  .cart { position: static; }
+  .topbar { padding: 10px 16px; }
+  .page { padding: 16px; padding-bottom: 96px; }
+  .status { display: none; }
+  .nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; gap: 0;
+    background: var(--surface); border-top: 1px solid var(--border);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .nav a { flex: 1; flex-direction: column; justify-content: center; gap: 4px; height: 68px; border-radius: 0; font-size: 12px; color: var(--text-2); }
+  .nav a:hover { background: transparent; color: var(--text); }
+  .nav a[aria-current="page"] { background: transparent; color: var(--text); box-shadow: inset 0 3px 0 var(--accent); }
+  .toast { bottom: 96px; }
+}
+</file>
+
 <file path="index.html">
 <!doctype html>
 <html lang="pt-BR">
@@ -1511,16 +1287,314 @@ export default defineConfig({
 });
 </file>
 
+<file path="src/screens/Balcao.tsx">
+import { useEffect, useMemo, useRef, useState } from "react";
+import { suggestCompanions } from "../domain/companions";
+import { findInStockEquivalent, searchParts } from "../domain/search";
+import { brl, InsufficientStockError } from "../domain/stock";
+import type { Part, PaymentMethod } from "../domain/types";
+import { actions, useAppState } from "../store";
+import { Icon, StockBadge } from "../ui";
+
+const PAYMENTS: { id: PaymentMethod; label: string }[] = [
+  { id: "dinheiro", label: "Dinheiro" },
+  { id: "pix", label: "Pix" },
+  { id: "cartao", label: "Cartão" },
+];
+
+function formatApplications(part: Part): string {
+  const text = part.applications
+    .map((a) => [a.make, a.model, a.engine].filter(Boolean).join(" ").trim())
+    .filter(Boolean)
+    .join(" · ");
+  return text;
+}
+
+export function Balcao() {
+  const { parts, cart } = useAppState();
+  const [query, setQuery] = useState("");
+  const [onlyStock, setOnlyStock] = useState(false);
+  const [payment, setPayment] = useState<PaymentMethod>("pix");
+  const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const hits = useMemo(() => searchParts(parts, query, { onlyInStock: onlyStock }), [parts, query, onlyStock]);
+  const lines = useMemo(
+    () =>
+      Object.entries(cart)
+        .map(([id, qty]) => ({ part: parts.find((p) => p.id === id), qty }))
+        .filter((l): l is { part: NonNullable<typeof l.part>; qty: number } => !!l.part && l.qty > 0),
+    [cart, parts],
+  );
+  const total = lines.reduce((s, l) => s + l.part.price * l.qty, 0);
+  const units = lines.reduce((s, l) => s + l.qty, 0);
+  const suggestions = useMemo(() => suggestCompanions(cart, parts), [cart, parts]);
+
+  /** Botão da linha: adiciona, ou leva ao equivalente quando a peça falta. */
+  const actionFor = (part: (typeof parts)[number], addClass = "") => {
+    if (part.stock > 0) {
+      const full = (cart[part.id] ?? 0) >= part.stock;
+      return (
+        <button className={`btn ${addClass}`} disabled={full} onClick={() => actions.addToCart(part.id)}>
+          <Icon.Plus />
+          {full ? "No limite" : "Adicionar"}
+        </button>
+      );
+    }
+    const equiv = findInStockEquivalent(part, parts);
+    return (
+      <button className="btn btn-dashed" disabled={!equiv} onClick={() => equiv && setQuery(equiv.sku)}>
+        {equiv ? "Ver equivalente em estoque" : "Sem equivalente"}
+      </button>
+    );
+  };
+
+  const finalize = () => {
+    if (lines.length === 0) return;
+    try {
+      const sale = actions.finalizeSale(payment);
+      setToast({ text: `Venda de ${brl(sale.total)} concluída. Estoque atualizado.` });
+    } catch (e) {
+      setToast({ text: e instanceof InsufficientStockError ? e.message : "Não foi possível concluir a venda.", error: true });
+    }
+  };
+  const finalizeRef = useRef(finalize);
+  finalizeRef.current = finalize;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
+      if (e.key === "/" && !typing) {
+        e.preventDefault();
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      } else if (e.key === "F4") {
+        e.preventDefault();
+        finalizeRef.current();
+      } else if (e.key === "Escape" && document.activeElement === inputRef.current) {
+        setQuery("");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  return (
+    <div className="balcao">
+      <section className="stack" aria-label="Busca de peças">
+        <div className="stack" style={{ gap: 8 }}>
+          <label htmlFor="q" className="muted" style={{ fontSize: 13, fontWeight: 600 }}>
+            Buscar peça, moto, código OEM ou código de barras
+          </label>
+          <div className="search">
+            <Icon.Search />
+            <input
+              id="q"
+              ref={inputRef}
+              type="search"
+              autoFocus
+              autoComplete="off"
+              placeholder="ex.: pastilha titan 160"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                // Leitor de código de barras USB digita o código e envia Enter.
+                if (e.key === "Enter" && hits.length === 1 && hits[0].part.stock > 0) {
+                  actions.addToCart(hits[0].part.id);
+                  setQuery("");
+                }
+              }}
+            />
+            <span className="kbd" aria-hidden="true">/</span>
+          </div>
+        </div>
+
+        <div className="chips">
+          <button className="chip" aria-pressed={onlyStock} onClick={() => setOnlyStock((v) => !v)}>
+            Só com saldo
+          </button>
+          <span className="muted" style={{ marginLeft: "auto", fontSize: 13 }} aria-live="polite">
+            {hits.length} {hits.length === 1 ? "resultado" : "resultados"}
+          </span>
+        </div>
+
+        {parts.length === 0 ? (
+          <div className="empty">
+            Nenhuma peça cadastrada ainda.
+            <br />
+            Vá na aba <strong>Estoque</strong> para cadastrar as primeiras peças da loja.
+          </div>
+        ) : hits.length === 0 ? (
+          <div className="empty">
+            Nada encontrado para “{query}”.
+            <br />
+            Tente só o nome da peça, a moto ou parte do código.
+          </div>
+        ) : (
+          <>
+          <ul className="rcards only-mobile" aria-label="Resultados">
+            {hits.map(({ part }) => {
+              const equiv = part.stock <= 0 ? findInStockEquivalent(part, parts) : undefined;
+              const appLabel = formatApplications(part);
+              return (
+                <li className="rcard" key={part.id}>
+                  <div className="rcard-top">
+                    <span className="part-name">{part.name}</span>
+                    <strong style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{brl(part.price)}</strong>
+                  </div>
+                  <div className="part-meta">
+                    <span className="mono">{part.sku}</span> · {part.brand}
+                    {appLabel ? ` · ${appLabel}` : ""}
+                  </div>
+                  <div className="rcard-mid">
+                    <StockBadge part={part} />
+                    {part.stock > 0 ? (
+                      <span className="muted" style={{ fontSize: 13 }}>Prateleira <strong className="mono" style={{ color: "var(--text)" }}>{part.shelf}</strong></span>
+                    ) : equiv ? (
+                      <span className="equiv" style={{ margin: 0 }}>Equivalente: {equiv.sku}</span>
+                    ) : null}
+                  </div>
+                  {actionFor(part, "add")}
+                </li>
+              );
+            })}
+          </ul>
+          <div className="table-wrap only-desktop">
+            <table className="t">
+              <thead>
+                <tr>
+                  <th scope="col" style={{ width: "38%" }}>Peça</th>
+                  <th scope="col" style={{ width: "11%" }}>Local</th>
+                  <th scope="col" style={{ width: "18%" }}>Saldo</th>
+                  <th scope="col" className="num" style={{ width: "14%" }}>Preço</th>
+                  <th scope="col" style={{ width: "19%" }}><span className="sr-only">Ação</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {hits.map(({ part }) => {
+                  const equiv = part.stock <= 0 ? findInStockEquivalent(part, parts) : undefined;
+                  const appLabel = formatApplications(part);
+                  return (
+                    <tr key={part.id}>
+                      <th scope="row">
+                        <div className="part-name">{part.name}</div>
+                        <div className="part-meta">
+                          <span className="mono">{part.sku}</span> · {part.brand}
+                          {appLabel ? ` · ${appLabel}` : ""}
+                        </div>
+                        {equiv && <div className="equiv">Equivalente em estoque: {equiv.name} ({equiv.sku})</div>}
+                      </th>
+                      <td className="mono">{part.stock > 0 ? part.shelf : "—"}</td>
+                      <td><StockBadge part={part} /></td>
+                      <td className="num price">{brl(part.price)}</td>
+                      <td className="num">{actionFor(part)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          </>
+        )}
+      </section>
+
+      <aside className="cart" aria-label="Venda atual">
+        <div className="cart-head">
+          <h2>Venda atual</h2>
+          <span className="muted" style={{ fontSize: 13 }}>{units === 1 ? "1 item" : `${units} itens`}</span>
+        </div>
+
+        {lines.length === 0 ? (
+          <div className="muted" style={{ padding: "32px 20px", textAlign: "center", lineHeight: 1.5 }}>
+            Nenhum item na venda.
+            <br />
+            Busque uma peça e toque em Adicionar.
+          </div>
+        ) : (
+          lines.map(({ part, qty }) => (
+            <div className="line" key={part.id}>
+              <div className="line-row">
+                <div className="part-name" style={{ fontSize: 14 }}>{part.name}</div>
+                <strong style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{brl(part.price * qty)}</strong>
+              </div>
+              <div className="line-row">
+                <span className="muted mono" style={{ fontSize: 12 }}>{part.sku} · {part.brand}</span>
+                <div className="qty">
+                  <button aria-label={`Diminuir ${part.name}`} onClick={() => actions.decFromCart(part.id)}>−</button>
+                  <span>{qty}</span>
+                  <button aria-label={`Aumentar ${part.name}`} disabled={qty >= part.stock} onClick={() => actions.addToCart(part.id)}>+</button>
+                </div>
+              </div>
+            </div>
+          ))
+        )}
+
+        {suggestions.length > 0 && (
+          <div className="suggest">
+            <h3>Quem leva isso costuma levar</h3>
+            <div className="chips">
+              {suggestions.map((s) => (
+                <button key={s.id} className="chip" onClick={() => actions.addToCart(s.id)}>
+                  + {s.name.split(" ").slice(0, 3).join(" ")} · {brl(s.price)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="cart-foot">
+          <div className="total">
+            <span className="muted">Total</span>
+            <strong>{brl(total)}</strong>
+          </div>
+          <div className="pay" role="group" aria-label="Forma de pagamento">
+            {PAYMENTS.map((p) => (
+              <button key={p.id} aria-pressed={payment === p.id} onClick={() => setPayment(p.id)}>{p.label}</button>
+            ))}
+          </div>
+          <button className="btn btn-primary" disabled={lines.length === 0} onClick={finalize}>
+            Finalizar venda <span className="kbd">F4</span>
+          </button>
+          {lines.length > 0 && (
+            <button className="btn" style={{ borderColor: "var(--border)" }} onClick={() => actions.clearCart()}>
+              Limpar venda
+            </button>
+          )}
+        </div>
+      </aside>
+
+      {toast && (
+        <div className={toast.error ? "toast error" : "toast"} role="status">
+          {toast.text}
+        </div>
+      )}
+    </div>
+  );
+}
+</file>
+
 <file path="src/screens/Estoque.tsx">
 import { useMemo, useState } from "react";
 import { searchParts } from "../domain/search";
 import { brl, marginPct, stockLevel } from "../domain/stock";
-import type { Part } from "../domain/types";
+import type { Part, PaymentMethod } from "../domain/types";
 import { actions, useAppState } from "../store";
 import { StockBadge } from "../ui";
 
 type Filter = "todos" | "out" | "low";
 type SortBy = "alpha-asc" | "qty-asc" | "qty-desc" | "price-asc" | "price-desc" | "shelf";
+
+const PAYMENT_LABEL: Record<PaymentMethod, string> = {
+  dinheiro: "Dinheiro",
+  pix: "Pix",
+  cartao: "Cartão",
+};
 
 export function Estoque() {
   const { parts, sales, movements } = useAppState();
@@ -1528,6 +1602,7 @@ export function Estoque() {
   const [sortBy, setSortBy] = useState<SortBy>("alpha-asc");
   const [query, setQuery] = useState("");
   const [showNewForm, setShowNewForm] = useState(false);
+  const [showSales, setShowSales] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -1559,18 +1634,24 @@ export function Estoque() {
   const [entryQty, setEntryQty] = useState("1");
   const [entryPrice, setEntryPrice] = useState("");
 
+  const partsById = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
+
   const counts = useMemo(() => {
     let out = 0;
     let low = 0;
     let value = 0;
+    let salesTotal = 0;
     for (const p of parts) {
       const l = stockLevel(p);
       if (l === "out") out++;
       else if (l === "low") low++;
       value += p.cost * p.stock;
     }
-    return { out, low, value };
-  }, [parts]);
+    for (const s of sales) {
+      salesTotal += s.total;
+    }
+    return { out, low, value, salesTotal };
+  }, [parts, sales]);
 
   const rows = useMemo(() => {
     const base = searchParts(parts, query, { limit: 500 }).map((h) => h.part);
@@ -1687,6 +1768,16 @@ export function Estoque() {
     }
   };
 
+  const handleCancelSale = (saleId: string, total: number) => {
+    if (!confirm(`Cancelar venda de ${brl(total)} e devolver os itens ao estoque?`)) return;
+    try {
+      actions.cancelSale(saleId);
+      setFeedback(`Venda de ${brl(total)} cancelada. Itens devolvidos ao estoque.`);
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "Erro ao cancelar venda.");
+    }
+  };
+
   const handleClearAll = () => {
     if (!confirm("Limpar todas as peças, vendas e movimentações para começar do zero?")) return;
     actions.clearCatalog();
@@ -1798,7 +1889,7 @@ export function Estoque() {
       )}
 
       <form onSubmit={handleEntry} className="rcard" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-        <strong style={{ fontSize: 14 }}>Entrada rápida de mercadoria:</strong>
+        <strong style={{ fontSize: 14 }}>Entrada rápida:</strong>
         <select
           value={entryPartId}
           onChange={(e) => setEntryPartId(e.target.value)}
@@ -1818,7 +1909,7 @@ export function Estoque() {
           placeholder="Qtd"
           value={entryQty}
           onChange={(e) => setEntryQty(e.target.value)}
-          style={{ width: 90, height: 42, padding: "0 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }}
+          style={{ width: 84, height: 42, padding: "0 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }}
         />
         <input
           type="number"
@@ -1827,9 +1918,9 @@ export function Estoque() {
           placeholder="Novo preço (opcional)"
           value={entryPrice}
           onChange={(e) => setEntryPrice(e.target.value)}
-          style={{ width: 170, height: 42, padding: "0 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }}
+          style={{ width: 190, height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }}
         />
-        <button type="submit" className="btn" disabled={!entryPartId}>Dar entrada</button>
+        <button type="submit" className="btn" style={{ width: "auto" }} disabled={!entryPartId}>Dar entrada</button>
       </form>
 
       {rows.length === 0 ? (
@@ -1899,6 +1990,70 @@ export function Estoque() {
         </>
       )}
 
+      <section className="rcard" style={{ gap: 12 }} aria-label="Vendas registradas">
+        <div className="rcard-top">
+          <div>
+            <strong style={{ fontSize: 16 }}>Vendas registradas ({sales.length})</strong>
+            <div className="part-meta">Total vendido neste aparelho: <strong>{brl(counts.salesTotal)}</strong></div>
+          </div>
+          <button className="btn" style={{ width: "auto", height: 36, fontSize: 13 }} onClick={() => setShowSales((v) => !v)}>
+            {showSales ? "Esconder" : "Mostrar"}
+          </button>
+        </div>
+
+        {showSales && (
+          sales.length === 0 ? (
+            <div className="muted" style={{ fontSize: 14 }}>Nenhuma venda registrada ainda.</div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {sales.map((s) => {
+                const hora = new Date(s.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+                const data = new Date(s.at).toLocaleDateString("pt-BR");
+                return (
+                  <div
+                    key={s.id}
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 10,
+                      padding: "10px 12px",
+                      borderRadius: 10,
+                      border: "1px solid var(--border)",
+                      background: "var(--bg)",
+                    }}
+                  >
+                    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                        <strong>{brl(s.total)}</strong>
+                        <span className="badge ok">{PAYMENT_LABEL[s.payment]}</span>
+                        <span className="muted" style={{ fontSize: 13 }}>{data} · {hora}</span>
+                      </div>
+                      <div className="part-meta">
+                        {s.lines
+                          .map((l) => {
+                            const p = partsById.get(l.partId);
+                            return `${l.qty}x ${p ? p.name : l.partId}`;
+                          })
+                          .join(" · ")}
+                      </div>
+                    </div>
+                    <button
+                      className="btn"
+                      style={{ height: 36, padding: "0 12px", fontSize: 13, borderColor: "var(--out-fg)", color: "var(--out-fg)" }}
+                      onClick={() => handleCancelSale(s.id, s.total)}
+                    >
+                      Cancelar venda
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        )}
+      </section>
+
       <p className="muted" style={{ fontSize: 13 }}>
         {sales.length} vendas e {movements.length} movimentações registradas neste aparelho.{" "}
         <button className="btn" style={{ height: 36, marginLeft: 8 }} onClick={handleClearAll}>
@@ -1964,7 +2119,7 @@ function initial(): AppState {
   } catch {
     /* armazenamento indisponível: começa do zero */
   }
-  return { parts: seedParts, cart: {}, sales: [], movements: [] };
+  return { parts: [], cart: {}, sales: [], movements: [] };
 }
 
 let state: AppState = initial();
@@ -2014,6 +2169,39 @@ export const actions = {
       movements: [...r.movements, ...state.movements],
     });
     return r.sale;
+  },
+  cancelSale(saleId: string): Sale {
+    const sale = state.sales.find((s) => s.id === saleId);
+    if (!sale) throw new Error("Venda não encontrada");
+
+    const returnedByPart = new Map<string, number>();
+    for (const line of sale.lines) {
+      returnedByPart.set(line.partId, (returnedByPart.get(line.partId) ?? 0) + line.qty);
+    }
+
+    const nextParts = state.parts.map((p) => {
+      const addQty = returnedByPart.get(p.id) ?? 0;
+      return addQty > 0 ? { ...p, stock: p.stock + addQty } : p;
+    });
+
+    const at = new Date().toISOString();
+    const cancelMovements: Movement[] = sale.lines.map((line) => ({
+      id: uid("m"),
+      at,
+      partId: line.partId,
+      delta: line.qty,
+      reason: "entrada",
+      ref: `estorno:${sale.id}`,
+    }));
+
+    commit({
+      ...state,
+      parts: nextParts,
+      sales: state.sales.filter((s) => s.id !== saleId),
+      movements: [...cancelMovements, ...state.movements],
+    });
+
+    return sale;
   },
   recordCount(partId: string, counted: number) {
     const r = applyCount(state.parts, partId, counted);
