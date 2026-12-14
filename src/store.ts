@@ -48,7 +48,7 @@ function initial(): AppState {
   } catch {
     /* armazenamento indisponível: começa do zero */
   }
-  return { parts: seedParts, cart: {}, sales: [], movements: [] };
+  return { parts: [], cart: {}, sales: [], movements: [] };
 }
 
 let state: AppState = initial();

@@ -92,7 +92,7 @@ export function Balcao() {
       <section className="stack" aria-label="Busca de peças">
         <div className="stack" style={{ gap: 8 }}>
           <label htmlFor="q" className="muted" style={{ fontSize: 13, fontWeight: 600 }}>
-            Buscar peça, veículo, código OEM ou código de barras
+            Buscar peça, moto, código OEM ou código de barras
           </label>
           <div className="search">
             <Icon.Search />
@@ -102,7 +102,7 @@ export function Balcao() {
               type="search"
               autoFocus
               autoComplete="off"
-              placeholder="ex.: pastilha gol 2010"
+              placeholder="ex.: pastilha titan 160"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
@@ -122,15 +122,21 @@ export function Balcao() {
             Só com saldo
           </button>
           <span className="muted" style={{ marginLeft: "auto", fontSize: 13 }} aria-live="polite">
-            {hits.length} {hits.length === 1 ? "resultado" : "resultados"} · dados de exemplo
+            {hits.length} {hits.length === 1 ? "resultado" : "resultados"}
           </span>
         </div>
 
-        {hits.length === 0 ? (
+        {parts.length === 0 ? (
+          <div className="empty">
+            Nenhuma peça cadastrada ainda.
+            <br />
+            Vá na aba <strong>Estoque</strong> para cadastrar as primeiras peças da loja.
+          </div>
+        ) : hits.length === 0 ? (
           <div className="empty">
             Nada encontrado para “{query}”.
             <br />
-            Tente só o nome da peça, o veículo ou parte do código.
+            Tente só o nome da peça, a moto ou parte do código.
           </div>
         ) : (
           <>
