@@ -1,12 +1,18 @@
 import { useMemo, useState } from "react";
 import { searchParts } from "../domain/search";
 import { brl, marginPct, stockLevel } from "../domain/stock";
-import type { Part } from "../domain/types";
+import type { Part, PaymentMethod } from "../domain/types";
 import { actions, useAppState } from "../store";
 import { StockBadge } from "../ui";
 
 type Filter = "todos" | "out" | "low";
 type SortBy = "alpha-asc" | "qty-asc" | "qty-desc" | "price-asc" | "price-desc" | "shelf";
+
+const PAYMENT_LABEL: Record<PaymentMethod, string> = {
+  dinheiro: "Dinheiro",
+  pix: "Pix",
+  cartao: "Cartão",
+};
 
 export function Estoque() {
   const { parts, sales, movements } = useAppState();
@@ -14,6 +20,7 @@ export function Estoque() {
   const [sortBy, setSortBy] = useState<SortBy>("alpha-asc");
   const [query, setQuery] = useState("");
   const [showNewForm, setShowNewForm] = useState(false);
+  const [showSales, setShowSales] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -45,18 +52,24 @@ export function Estoque() {
   const [entryQty, setEntryQty] = useState("1");
   const [entryPrice, setEntryPrice] = useState("");
 
+  const partsById = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
+
   const counts = useMemo(() => {
     let out = 0;
     let low = 0;
     let value = 0;
+    let salesTotal = 0;
     for (const p of parts) {
       const l = stockLevel(p);
       if (l === "out") out++;
       else if (l === "low") low++;
       value += p.cost * p.stock;
     }
-    return { out, low, value };
-  }, [parts]);
+    for (const s of sales) {
+      salesTotal += s.total;
+    }
+    return { out, low, value, salesTotal };
+  }, [parts, sales]);
 
   const rows = useMemo(() => {
     const base = searchParts(parts, query, { limit: 500 }).map((h) => h.part);
@@ -173,6 +186,16 @@ export function Estoque() {
     }
   };
 
+  const handleCancelSale = (saleId: string, total: number) => {
+    if (!confirm(`Cancelar venda de ${brl(total)} e devolver os itens ao estoque?`)) return;
+    try {
+      actions.cancelSale(saleId);
+      setFeedback(`Venda de ${brl(total)} cancelada. Itens devolvidos ao estoque.`);
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "Erro ao cancelar venda.");
+    }
+  };
+
   const handleClearAll = () => {
     if (!confirm("Limpar todas as peças, vendas e movimentações para começar do zero?")) return;
     actions.clearCatalog();
@@ -284,7 +307,7 @@ export function Estoque() {
       )}
 
       <form onSubmit={handleEntry} className="rcard" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-        <strong style={{ fontSize: 14 }}>Entrada rápida de mercadoria:</strong>
+        <strong style={{ fontSize: 14 }}>Entrada rápida:</strong>
         <select
           value={entryPartId}
           onChange={(e) => setEntryPartId(e.target.value)}
@@ -304,7 +327,7 @@ export function Estoque() {
           placeholder="Qtd"
           value={entryQty}
           onChange={(e) => setEntryQty(e.target.value)}
-          style={{ width: 90, height: 42, padding: "0 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }}
+          style={{ width: 84, height: 42, padding: "0 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }}
         />
         <input
           type="number"
@@ -313,9 +336,9 @@ export function Estoque() {
           placeholder="Novo preço (opcional)"
           value={entryPrice}
           onChange={(e) => setEntryPrice(e.target.value)}
-          style={{ width: 170, height: 42, padding: "0 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }}
+          style={{ width: 190, height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }}
         />
-        <button type="submit" className="btn" disabled={!entryPartId}>Dar entrada</button>
+        <button type="submit" className="btn" style={{ width: "auto" }} disabled={!entryPartId}>Dar entrada</button>
       </form>
 
       {rows.length === 0 ? (
@@ -384,6 +407,70 @@ export function Estoque() {
           </div>
         </>
       )}
+
+      <section className="rcard" style={{ gap: 12 }} aria-label="Vendas registradas">
+        <div className="rcard-top">
+          <div>
+            <strong style={{ fontSize: 16 }}>Vendas registradas ({sales.length})</strong>
+            <div className="part-meta">Total vendido neste aparelho: <strong>{brl(counts.salesTotal)}</strong></div>
+          </div>
+          <button className="btn" style={{ width: "auto", height: 36, fontSize: 13 }} onClick={() => setShowSales((v) => !v)}>
+            {showSales ? "Esconder" : "Mostrar"}
+          </button>
+        </div>
+
+        {showSales && (
+          sales.length === 0 ? (
+            <div className="muted" style={{ fontSize: 14 }}>Nenhuma venda registrada ainda.</div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {sales.map((s) => {
+                const hora = new Date(s.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+                const data = new Date(s.at).toLocaleDateString("pt-BR");
+                return (
+                  <div
+                    key={s.id}
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 10,
+                      padding: "10px 12px",
+                      borderRadius: 10,
+                      border: "1px solid var(--border)",
+                      background: "var(--bg)",
+                    }}
+                  >
+                    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                        <strong>{brl(s.total)}</strong>
+                        <span className="badge ok">{PAYMENT_LABEL[s.payment]}</span>
+                        <span className="muted" style={{ fontSize: 13 }}>{data} · {hora}</span>
+                      </div>
+                      <div className="part-meta">
+                        {s.lines
+                          .map((l) => {
+                            const p = partsById.get(l.partId);
+                            return `${l.qty}x ${p ? p.name : l.partId}`;
+                          })
+                          .join(" · ")}
+                      </div>
+                    </div>
+                    <button
+                      className="btn"
+                      style={{ height: 36, padding: "0 12px", fontSize: 13, borderColor: "var(--out-fg)", color: "var(--out-fg)" }}
+                      onClick={() => handleCancelSale(s.id, s.total)}
+                    >
+                      Cancelar venda
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        )}
+      </section>
 
       <p className="muted" style={{ fontSize: 13 }}>
         {sales.length} vendas e {movements.length} movimentações registradas neste aparelho.{" "}

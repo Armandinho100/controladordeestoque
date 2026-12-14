@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { suggestCompanions } from "../domain/companions";
 import { findInStockEquivalent, searchParts } from "../domain/search";
 import { brl, InsufficientStockError } from "../domain/stock";
-import type { PaymentMethod } from "../domain/types";
+import type { Part, PaymentMethod } from "../domain/types";
 import { actions, useAppState } from "../store";
 import { Icon, StockBadge } from "../ui";
 
@@ -11,6 +11,14 @@ const PAYMENTS: { id: PaymentMethod; label: string }[] = [
   { id: "pix", label: "Pix" },
   { id: "cartao", label: "Cartão" },
 ];
+
+function formatApplications(part: Part): string {
+  const text = part.applications
+    .map((a) => [a.make, a.model, a.engine].filter(Boolean).join(" ").trim())
+    .filter(Boolean)
+    .join(" · ");
+  return text;
+}
 
 export function Balcao() {
   const { parts, cart } = useAppState();
@@ -143,13 +151,17 @@ export function Balcao() {
           <ul className="rcards only-mobile" aria-label="Resultados">
             {hits.map(({ part }) => {
               const equiv = part.stock <= 0 ? findInStockEquivalent(part, parts) : undefined;
+              const appLabel = formatApplications(part);
               return (
                 <li className="rcard" key={part.id}>
                   <div className="rcard-top">
                     <span className="part-name">{part.name}</span>
                     <strong style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{brl(part.price)}</strong>
                   </div>
-                  <div className="part-meta"><span className="mono">{part.sku}</span> · {part.brand}</div>
+                  <div className="part-meta">
+                    <span className="mono">{part.sku}</span> · {part.brand}
+                    {appLabel ? ` · ${appLabel}` : ""}
+                  </div>
                   <div className="rcard-mid">
                     <StockBadge part={part} />
                     {part.stock > 0 ? (
@@ -177,14 +189,16 @@ export function Balcao() {
               <tbody>
                 {hits.map(({ part }) => {
                   const equiv = part.stock <= 0 ? findInStockEquivalent(part, parts) : undefined;
+                  const appLabel = formatApplications(part);
                   return (
                     <tr key={part.id}>
                       <th scope="row">
                         <div className="part-name">{part.name}</div>
                         <div className="part-meta">
                           <span className="mono">{part.sku}</span> · {part.brand}
+                          {appLabel ? ` · ${appLabel}` : ""}
                         </div>
-                        {equiv && <div className="equiv">Equivalente em estoque: {equiv.sku}</div>}
+                        {equiv && <div className="equiv">Equivalente em estoque: {equiv.name} ({equiv.sku})</div>}
                       </th>
                       <td className="mono">{part.stock > 0 ? part.shelf : "—"}</td>
                       <td><StockBadge part={part} /></td>

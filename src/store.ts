@@ -99,6 +99,39 @@ export const actions = {
     });
     return r.sale;
   },
+  cancelSale(saleId: string): Sale {
+    const sale = state.sales.find((s) => s.id === saleId);
+    if (!sale) throw new Error("Venda não encontrada");
+
+    const returnedByPart = new Map<string, number>();
+    for (const line of sale.lines) {
+      returnedByPart.set(line.partId, (returnedByPart.get(line.partId) ?? 0) + line.qty);
+    }
+
+    const nextParts = state.parts.map((p) => {
+      const addQty = returnedByPart.get(p.id) ?? 0;
+      return addQty > 0 ? { ...p, stock: p.stock + addQty } : p;
+    });
+
+    const at = new Date().toISOString();
+    const cancelMovements: Movement[] = sale.lines.map((line) => ({
+      id: uid("m"),
+      at,
+      partId: line.partId,
+      delta: line.qty,
+      reason: "entrada",
+      ref: `estorno:${sale.id}`,
+    }));
+
+    commit({
+      ...state,
+      parts: nextParts,
+      sales: state.sales.filter((s) => s.id !== saleId),
+      movements: [...cancelMovements, ...state.movements],
+    });
+
+    return sale;
+  },
   recordCount(partId: string, counted: number) {
     const r = applyCount(state.parts, partId, counted);
     commit({ ...state, parts: r.parts, movements: r.movement ? [r.movement, ...state.movements] : state.movements });

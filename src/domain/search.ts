@@ -5,7 +5,7 @@ export function normalize(text: string): string {
   return text
     .toLowerCase()
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 }
@@ -29,17 +29,28 @@ export function editDistance(a: string, b: string, max = 2): number {
   return prev[b.length];
 }
 
-/** Apelidos comuns de balcão. Chave e valor já normalizados. */
+/** Apelidos comuns de balcão e oficina. Chave e valor já normalizados. */
 const SYNONYMS: Record<string, string> = {
   patilha: "pastilha",
   pastilhas: "pastilha",
   lona: "pastilha",
+  lonas: "pastilha",
   discos: "disco",
   filtros: "filtro",
   velas: "vela",
   amortecedores: "amortecedor",
   correias: "correia",
   oleo: "oleo",
+  relacao: "corrente",
+  transmissao: "corrente",
+  kit: "corrente",
+  camara: "camara",
+  pneus: "pneu",
+  cabos: "cabo",
+  manete: "manete",
+  manetes: "manete",
+  retrovisor: "espelho",
+  retrovisores: "espelho",
 };
 
 const isYear = (t: string) => /^(19|20)\d{2}$/.test(t);
@@ -134,9 +145,39 @@ export function searchParts(parts: Part[], query: string, opts: SearchOptions = 
   return hits.slice(0, opts.limit ?? 50);
 }
 
-/** Primeira peça equivalente que tem saldo, para sugerir quando a original falta. */
+/**
+ * Primeira peça equivalente que tem saldo:
+ * 1) vinculada diretamente em `equivalentIds`;
+ * 2) mesma moto/aplicação + mesmo tipo de peça (primeira palavra do nome).
+ */
 export function findInStockEquivalent(part: Part, all: Part[]): Part | undefined {
-  return part.equivalentIds
+  const direct = part.equivalentIds
     .map((id) => all.find((p) => p.id === id))
     .find((p): p is Part => !!p && p.stock > 0);
+  if (direct) return direct;
+
+  const partTokens = normalize(part.name)
+    .split(" ")
+    .filter((w) => w.length >= 3)
+    .map((w) => SYNONYMS[w] ?? w);
+  const primaryType = partTokens[0];
+  const appTokens = part.applications
+    .flatMap((v) => normalize(`${v.make} ${v.model} ${v.engine ?? ""}`).split(" "))
+    .filter((w) => w.length >= 2);
+
+  if (!primaryType) return undefined;
+
+  return all.find((candidate) => {
+    if (candidate.id === part.id || candidate.stock <= 0) return false;
+    const candNameTokens = normalize(candidate.name)
+      .split(" ")
+      .map((w) => SYNONYMS[w] ?? w);
+    if (!candNameTokens.includes(primaryType)) return false;
+
+    if (appTokens.length === 0) return true;
+    const candAppText = normalize(
+      candidate.applications.map((v) => `${v.make} ${v.model} ${v.engine ?? ""}`).join(" "),
+    );
+    return appTokens.some((appWord) => candAppText.includes(appWord));
+  });
 }
