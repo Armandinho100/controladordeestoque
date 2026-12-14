@@ -9,7 +9,7 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["icon.svg"],
       manifest: {
-        name: "[NOME DO APP]",
+        name: "Ryan motos",
         short_name: "Estoque",
         description: "Estoque e balcão para lojas de auto peças",
         lang: "pt-BR",

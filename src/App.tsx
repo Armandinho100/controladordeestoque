@@ -45,7 +45,7 @@ export function App() {
       <header className="topbar">
         <div className="brand">
           <div className="brand-mark"><Icon.Nut size={24} /></div>
-          [NOME DO APP]
+          Ryan motos
         </div>
         <nav className="nav" aria-label="Principal">
           {ROUTES.map((r) => (
