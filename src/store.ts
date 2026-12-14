@@ -24,6 +24,18 @@ export interface NewPartInput {
   applicationText?: string;
 }
 
+export interface UpdatePartInput {
+  name: string;
+  sku: string;
+  brand: string;
+  shelf: string;
+  cost: number;
+  price: number;
+  stock: number;
+  minStock: number;
+  applicationText?: string;
+}
+
 const KEY = "autopecas:v1";
 
 let seq = 0;
@@ -140,6 +152,53 @@ export const actions = {
     });
     return newPart;
   },
+  updatePart(partId: string, input: UpdatePartInput): Part {
+    const current = state.parts.find((p) => p.id === partId);
+    if (!current) throw new Error("Peça não encontrada");
+    const cleanName = input.name.trim();
+    if (!cleanName) throw new Error("Informe o nome da peça");
+    if (input.price < 0 || input.cost < 0 || !Number.isInteger(input.stock) || input.stock < 0) {
+      throw new Error("Valores ou quantidade inválidos");
+    }
+
+    const appText = input.applicationText?.trim();
+    const updated: Part = {
+      ...current,
+      name: cleanName,
+      sku: (input.sku.trim() || current.sku).toUpperCase(),
+      brand: input.brand.trim() || "Genérica",
+      shelf: (input.shelf.trim() || current.shelf).toUpperCase(),
+      cost: input.cost,
+      price: input.price,
+      stock: input.stock,
+      minStock: Math.max(0, Math.floor(input.minStock)),
+      applications: appText
+        ? [{ make: appText, model: "", yearFrom: 1990, yearTo: 2030 }]
+        : current.applications,
+    };
+
+    const nextCart = { ...state.cart };
+    if (nextCart[partId] && nextCart[partId] > updated.stock) {
+      if (updated.stock === 0) delete nextCart[partId];
+      else nextCart[partId] = updated.stock;
+    }
+
+    commit({
+      ...state,
+      parts: state.parts.map((p) => (p.id === partId ? updated : p)),
+      cart: nextCart,
+    });
+    return updated;
+  },
+  deletePart(partId: string) {
+    const nextCart = { ...state.cart };
+    delete nextCart[partId];
+    commit({
+      ...state,
+      parts: state.parts.filter((p) => p.id !== partId),
+      cart: nextCart,
+    });
+  },
   addStockEntry(partId: string, qty: number, newPrice?: number) {
     const part = state.parts.find((p) => p.id === partId);
     if (!part) throw new Error("Peça não encontrada");
@@ -168,6 +227,9 @@ export const actions = {
       parts: updatedParts,
       movements: [mov, ...state.movements],
     });
+  },
+  clearCatalog() {
+    commit({ parts: [], cart: {}, sales: [], movements: [] });
   },
   resetDemo() {
     commit({ parts: seedParts, cart: {}, sales: [], movements: [] });

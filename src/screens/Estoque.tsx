@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { searchParts } from "../domain/search";
 import { brl, marginPct, stockLevel } from "../domain/stock";
+import type { Part } from "../domain/types";
 import { actions, useAppState } from "../store";
 import { StockBadge } from "../ui";
 
@@ -13,6 +14,7 @@ export function Estoque() {
   const [sortBy, setSortBy] = useState<SortBy>("alpha-asc");
   const [query, setQuery] = useState("");
   const [showNewForm, setShowNewForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   // Campos de cadastro rápido de nova peça
@@ -26,6 +28,17 @@ export function Estoque() {
   const [price, setPrice] = useState("");
   const [stock, setStock] = useState("1");
   const [minStock, setMinStock] = useState("2");
+
+  // Campos de edição de peça existente
+  const [editName, setEditName] = useState("");
+  const [editSku, setEditSku] = useState("");
+  const [editBrand, setEditBrand] = useState("");
+  const [editShelf, setEditShelf] = useState("");
+  const [editApp, setEditApp] = useState("");
+  const [editCost, setEditCost] = useState("");
+  const [editPrice, setEditPrice] = useState("");
+  const [editStock, setEditStock] = useState("0");
+  const [editMinStock, setEditMinStock] = useState("0");
 
   // Entrada rápida em peça existente
   const [entryPartId, setEntryPartId] = useState("");
@@ -67,6 +80,50 @@ export function Estoque() {
       }
     });
   }, [parts, query, filter, sortBy]);
+
+  const startEdit = (p: Part) => {
+    setEditingId(p.id);
+    setShowNewForm(false);
+    setEditName(p.name);
+    setEditSku(p.sku);
+    setEditBrand(p.brand);
+    setEditShelf(p.shelf);
+    setEditApp(p.applications.map((a) => [a.make, a.model].filter(Boolean).join(" ")).join(", "));
+    setEditCost(String(p.cost));
+    setEditPrice(String(p.price));
+    setEditStock(String(p.stock));
+    setEditMinStock(String(p.minStock));
+  };
+
+  const handleSaveEdit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingId) return;
+    try {
+      const updated = actions.updatePart(editingId, {
+        name: editName,
+        sku: editSku,
+        brand: editBrand,
+        shelf: editShelf,
+        applicationText: editApp,
+        cost: Number(editCost.replace(",", ".")) || 0,
+        price: Number(editPrice.replace(",", ".")) || 0,
+        stock: Math.max(0, parseInt(editStock, 10) || 0),
+        minStock: Math.max(0, parseInt(editMinStock, 10) || 0),
+      });
+      setEditingId(null);
+      setFeedback(`Peça "${updated.name}" atualizada.`);
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "Erro ao salvar alteração.");
+    }
+  };
+
+  const handleDelete = (p: Part) => {
+    if (!confirm(`Excluir "${p.name}" (${p.sku}) do estoque?`)) return;
+    actions.deletePart(p.id);
+    if (editingId === p.id) setEditingId(null);
+    if (entryPartId === p.id) setEntryPartId("");
+    setFeedback(`Peça "${p.name}" removida.`);
+  };
 
   const handleCreatePart = (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,6 +173,14 @@ export function Estoque() {
     }
   };
 
+  const handleClearAll = () => {
+    if (!confirm("Limpar todas as peças, vendas e movimentações para começar do zero?")) return;
+    actions.clearCatalog();
+    setEditingId(null);
+    setEntryPartId("");
+    setFeedback("Catálogo limpo. Agora você pode protocolar as peças da loja do zero.");
+  };
+
   return (
     <>
       <div className="cards">
@@ -132,7 +197,14 @@ export function Estoque() {
       )}
 
       <div className="chips">
-        <button className="btn btn-primary" style={{ width: "auto", height: 44, fontSize: 14 }} onClick={() => setShowNewForm((v) => !v)}>
+        <button
+          className="btn btn-primary"
+          style={{ width: "auto", height: 44, fontSize: 14 }}
+          onClick={() => {
+            setEditingId(null);
+            setShowNewForm((v) => !v);
+          }}
+        >
           {showNewForm ? "Fechar cadastro" : "+ Cadastrar peça"}
         </button>
 
@@ -167,6 +239,27 @@ export function Estoque() {
           </button>
         ))}
       </div>
+
+      {editingId && (
+        <form onSubmit={handleSaveEdit} className="rcard" style={{ gap: 12, borderColor: "var(--accent)" }}>
+          <strong style={{ fontSize: 16 }}>Editar peça</strong>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
+            <input required placeholder="Nome da peça" value={editName} onChange={(e) => setEditName(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+            <input placeholder="Código / SKU" value={editSku} onChange={(e) => setEditSku(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+            <input placeholder="Marca" value={editBrand} onChange={(e) => setEditBrand(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+            <input placeholder="Moto / aplicação" value={editApp} onChange={(e) => setEditApp(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+            <input placeholder="Local / prateleira" value={editShelf} onChange={(e) => setEditShelf(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+            <input type="number" min="0" step="0.01" placeholder="Custo (R$)" value={editCost} onChange={(e) => setEditCost(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+            <input required type="number" min="0" step="0.01" placeholder="Preço de venda (R$)" value={editPrice} onChange={(e) => setEditPrice(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+            <input required type="number" min="0" step="1" placeholder="Saldo em estoque" value={editStock} onChange={(e) => setEditStock(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+            <input type="number" min="0" step="1" placeholder="Estoque mínimo" value={editMinStock} onChange={(e) => setEditMinStock(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+          </div>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <button type="button" className="btn" onClick={() => setEditingId(null)}>Cancelar</button>
+            <button type="submit" className="btn" style={{ background: "var(--accent)", color: "var(--on-accent)", borderColor: "var(--accent)" }}>Salvar alterações</button>
+          </div>
+        </form>
+      )}
 
       {showNewForm && (
         <form onSubmit={handleCreatePart} className="rcard" style={{ gap: 12 }}>
@@ -225,56 +318,78 @@ export function Estoque() {
         <button type="submit" className="btn" disabled={!entryPartId}>Dar entrada</button>
       </form>
 
-      <ul className="rcards only-mobile" aria-label="Lista de estoque">
-        {rows.map((p) => (
-          <li className="rcard" key={p.id}>
-            <div className="rcard-top">
-              <span className="part-name">{p.name}</span>
-              <strong style={{ fontVariantNumeric: "tabular-nums" }}>{brl(p.price)}</strong>
-            </div>
-            <div className="part-meta">
-              <span className="mono">{p.sku}</span> · {p.brand} · Local <strong className="mono">{p.shelf}</strong>
-            </div>
-            <div className="rcard-mid">
-              <StockBadge part={p} />
-              <span className="muted" style={{ fontSize: 13 }}>Mín: {p.minStock} · Margem: {marginPct(p.price, p.cost).toLocaleString("pt-BR")}%</span>
-            </div>
-          </li>
-        ))}
-      </ul>
-
-      <div className="table-wrap only-desktop">
-        <table className="t">
-          <thead>
-            <tr>
-              <th scope="col" style={{ width: "34%" }}>Peça</th>
-              <th scope="col" style={{ width: "10%" }}>Local</th>
-              <th scope="col" style={{ width: "18%" }}>Saldo</th>
-              <th scope="col" className="num" style={{ width: "10%" }}>Mínimo</th>
-              <th scope="col" className="num" style={{ width: "14%" }}>Preço</th>
-              <th scope="col" className="num" style={{ width: "14%" }}>Margem</th>
-            </tr>
-          </thead>
-          <tbody>
+      {rows.length === 0 ? (
+        <div className="empty">
+          Nenhuma peça encontrada no catálogo atual.
+          <br />
+          Clique em <strong>+ Cadastrar peça</strong> para adicionar ou use <strong>Restaurar dados de exemplo</strong> abaixo.
+        </div>
+      ) : (
+        <>
+          <ul className="rcards only-mobile" aria-label="Lista de estoque">
             {rows.map((p) => (
-              <tr key={p.id}>
-                <th scope="row">
-                  <div className="part-name">{p.name}</div>
-                  <div className="part-meta"><span className="mono">{p.sku}</span> · {p.brand}</div>
-                </th>
-                <td className="mono">{p.shelf}</td>
-                <td><StockBadge part={p} /></td>
-                <td className="num">{p.minStock}</td>
-                <td className="num price">{brl(p.price)}</td>
-                <td className="num">{marginPct(p.price, p.cost).toLocaleString("pt-BR")}%</td>
-              </tr>
+              <li className="rcard" key={p.id}>
+                <div className="rcard-top">
+                  <span className="part-name">{p.name}</span>
+                  <strong style={{ fontVariantNumeric: "tabular-nums" }}>{brl(p.price)}</strong>
+                </div>
+                <div className="part-meta">
+                  <span className="mono">{p.sku}</span> · {p.brand} · Local <strong className="mono">{p.shelf}</strong>
+                </div>
+                <div className="rcard-mid">
+                  <StockBadge part={p} />
+                  <span className="muted" style={{ fontSize: 13 }}>Mín: {p.minStock} · Margem: {marginPct(p.price, p.cost).toLocaleString("pt-BR")}%</span>
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button className="btn" style={{ flex: 1 }} onClick={() => startEdit(p)}>Editar</button>
+                  <button className="btn" style={{ flex: 1, borderColor: "var(--out-fg)", color: "var(--out-fg)" }} onClick={() => handleDelete(p)}>Excluir</button>
+                </div>
+              </li>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </ul>
+
+          <div className="table-wrap only-desktop">
+            <table className="t">
+              <thead>
+                <tr>
+                  <th scope="col" style={{ width: "30%" }}>Peça</th>
+                  <th scope="col" style={{ width: "10%" }}>Local</th>
+                  <th scope="col" style={{ width: "16%" }}>Saldo</th>
+                  <th scope="col" className="num" style={{ width: "9%" }}>Mínimo</th>
+                  <th scope="col" className="num" style={{ width: "12%" }}>Preço</th>
+                  <th scope="col" className="num" style={{ width: "10%" }}>Margem</th>
+                  <th scope="col" className="num" style={{ width: "13%" }}>Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((p) => (
+                  <tr key={p.id}>
+                    <th scope="row">
+                      <div className="part-name">{p.name}</div>
+                      <div className="part-meta"><span className="mono">{p.sku}</span> · {p.brand}</div>
+                    </th>
+                    <td className="mono">{p.shelf}</td>
+                    <td><StockBadge part={p} /></td>
+                    <td className="num">{p.minStock}</td>
+                    <td className="num price">{brl(p.price)}</td>
+                    <td className="num">{marginPct(p.price, p.cost).toLocaleString("pt-BR")}%</td>
+                    <td className="num" style={{ whiteSpace: "nowrap" }}>
+                      <button className="btn" style={{ height: 34, padding: "0 10px", fontSize: 13 }} onClick={() => startEdit(p)}>Editar</button>
+                      <button className="btn" style={{ height: 34, padding: "0 10px", fontSize: 13, marginLeft: 6, borderColor: "var(--out-fg)", color: "var(--out-fg)" }} onClick={() => handleDelete(p)}>Excluir</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
 
       <p className="muted" style={{ fontSize: 13 }}>
         {sales.length} vendas e {movements.length} movimentações registradas neste aparelho.{" "}
+        <button className="btn" style={{ height: 36, marginLeft: 8 }} onClick={handleClearAll}>
+          Limpar catálogo
+        </button>
         <button className="btn" style={{ height: 36, marginLeft: 8 }} onClick={() => confirm("Voltar aos dados de exemplo? As vendas feitas aqui serão apagadas.") && actions.resetDemo()}>
           Restaurar dados de exemplo
         </button>
