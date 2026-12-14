@@ -5,12 +5,32 @@ import { actions, useAppState } from "../store";
 import { StockBadge } from "../ui";
 
 type Filter = "todos" | "out" | "low";
-const order = { out: 0, low: 1, ok: 2 } as const;
+type SortBy = "alpha-asc" | "qty-asc" | "qty-desc" | "price-asc" | "price-desc" | "shelf";
 
 export function Estoque() {
   const { parts, sales, movements } = useAppState();
   const [filter, setFilter] = useState<Filter>("todos");
+  const [sortBy, setSortBy] = useState<SortBy>("alpha-asc");
   const [query, setQuery] = useState("");
+  const [showNewForm, setShowNewForm] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Campos de cadastro rápido de nova peça
+  const [name, setName] = useState("");
+  const [sku, setSku] = useState("");
+  const [brand, setBrand] = useState("");
+  const [barcode, setBarcode] = useState("");
+  const [shelf, setShelf] = useState("");
+  const [applicationText, setApplicationText] = useState("");
+  const [cost, setCost] = useState("");
+  const [price, setPrice] = useState("");
+  const [stock, setStock] = useState("1");
+  const [minStock, setMinStock] = useState("2");
+
+  // Entrada rápida em peça existente
+  const [entryPartId, setEntryPartId] = useState("");
+  const [entryQty, setEntryQty] = useState("1");
+  const [entryPrice, setEntryPrice] = useState("");
 
   const counts = useMemo(() => {
     let out = 0;
@@ -27,10 +47,74 @@ export function Estoque() {
 
   const rows = useMemo(() => {
     const base = searchParts(parts, query, { limit: 500 }).map((h) => h.part);
-    return base
-      .filter((p) => filter === "todos" || stockLevel(p) === filter)
-      .sort((a, b) => order[stockLevel(a)] - order[stockLevel(b)] || a.name.localeCompare(b.name, "pt-BR"));
-  }, [parts, query, filter]);
+    const filtered = base.filter((p) => filter === "todos" || stockLevel(p) === filter);
+
+    return [...filtered].sort((a, b) => {
+      switch (sortBy) {
+        case "qty-asc":
+          return a.stock - b.stock || a.name.localeCompare(b.name, "pt-BR");
+        case "qty-desc":
+          return b.stock - a.stock || a.name.localeCompare(b.name, "pt-BR");
+        case "price-asc":
+          return a.price - b.price || a.name.localeCompare(b.name, "pt-BR");
+        case "price-desc":
+          return b.price - a.price || a.name.localeCompare(b.name, "pt-BR");
+        case "shelf":
+          return a.shelf.localeCompare(b.shelf, "pt-BR") || a.name.localeCompare(b.name, "pt-BR");
+        case "alpha-asc":
+        default:
+          return a.name.localeCompare(b.name, "pt-BR");
+      }
+    });
+  }, [parts, query, filter, sortBy]);
+
+  const handleCreatePart = (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const created = actions.addPart({
+        name,
+        sku,
+        brand,
+        barcode,
+        shelf,
+        applicationText,
+        cost: Number(cost.replace(",", ".")) || 0,
+        price: Number(price.replace(",", ".")) || 0,
+        stock: Math.max(0, parseInt(stock, 10) || 0),
+        minStock: Math.max(0, parseInt(minStock, 10) || 0),
+      });
+      setName("");
+      setSku("");
+      setBrand("");
+      setBarcode("");
+      setShelf("");
+      setApplicationText("");
+      setCost("");
+      setPrice("");
+      setStock("1");
+      setMinStock("2");
+      setShowNewForm(false);
+      setFeedback(`Peça "${created.name}" cadastrada (${created.stock} un.).`);
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "Erro ao cadastrar peça.");
+    }
+  };
+
+  const handleEntry = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!entryPartId) return;
+    try {
+      const qty = Math.max(1, parseInt(entryQty, 10) || 1);
+      const parsedPrice = entryPrice.trim() ? Number(entryPrice.replace(",", ".")) : undefined;
+      actions.addStockEntry(entryPartId, qty, parsedPrice);
+      const target = parts.find((p) => p.id === entryPartId);
+      setEntryQty("1");
+      setEntryPrice("");
+      setFeedback(`Entrada de +${qty} un. registrada em "${target?.name ?? "peça"}".`);
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "Erro ao lançar entrada.");
+    }
+  };
 
   return (
     <>
@@ -41,16 +125,42 @@ export function Estoque() {
         <div className="card"><span className="label">Valor em estoque (custo)</span><span className="value">{brl(counts.value)}</span></div>
       </div>
 
+      {feedback && (
+        <div className="notice" style={{ background: "var(--ok-bg)", color: "var(--ok-fg)" }} role="status">
+          {feedback}
+        </div>
+      )}
+
       <div className="chips">
+        <button className="btn btn-primary" style={{ width: "auto", height: 44, fontSize: 14 }} onClick={() => setShowNewForm((v) => !v)}>
+          {showNewForm ? "Fechar cadastro" : "+ Cadastrar peça"}
+        </button>
+
         <label className="sr-only" htmlFor="eq">Filtrar estoque</label>
         <input
           id="eq"
           type="search"
-          placeholder="Filtrar por nome, código ou veículo"
+          placeholder="Filtrar por nome, código, moto ou barras"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          style={{ height: 44, minWidth: 260, padding: "0 14px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--surface)" }}
+          style={{ height: 44, minWidth: 240, padding: "0 14px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--surface)" }}
         />
+
+        <label className="sr-only" htmlFor="sort-estoque">Ordenar por</label>
+        <select
+          id="sort-estoque"
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value as SortBy)}
+          style={{ height: 44, padding: "0 12px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--surface)" }}
+        >
+          <option value="alpha-asc">Ordem alfabética (A–Z)</option>
+          <option value="qty-asc">Quantidade: menor → maior</option>
+          <option value="qty-desc">Quantidade: maior → menor</option>
+          <option value="price-asc">Preço: menor → maior</option>
+          <option value="price-desc">Preço: maior → menor</option>
+          <option value="shelf">Local / prateleira</option>
+        </select>
+
         {(["todos", "out", "low"] as const).map((f) => (
           <button key={f} className="chip" aria-pressed={filter === f} onClick={() => setFilter(f)}>
             {f === "todos" ? "Todas" : f === "out" ? "Em falta" : "Baixo"}
@@ -58,7 +168,82 @@ export function Estoque() {
         ))}
       </div>
 
-      <div className="table-wrap">
+      {showNewForm && (
+        <form onSubmit={handleCreatePart} className="rcard" style={{ gap: 12 }}>
+          <strong style={{ fontSize: 16 }}>Cadastrar nova peça</strong>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
+            <input required placeholder="Nome da peça (ex.: Pastilha freio)" value={name} onChange={(e) => setName(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+            <input placeholder="Código / SKU (opcional)" value={sku} onChange={(e) => setSku(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+            <input placeholder="Marca (ex.: Cobreq, NGK)" value={brand} onChange={(e) => setBrand(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+            <input placeholder="Moto / aplicação (ex.: Titan 160)" value={applicationText} onChange={(e) => setApplicationText(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+            <input placeholder="Local / prateleira (ex.: A2)" value={shelf} onChange={(e) => setShelf(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+            <input placeholder="Código de barras (opcional)" value={barcode} onChange={(e) => setBarcode(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+            <input type="number" min="0" step="0.01" placeholder="Custo (R$)" value={cost} onChange={(e) => setCost(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+            <input required type="number" min="0" step="0.01" placeholder="Preço de venda (R$)" value={price} onChange={(e) => setPrice(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+            <input required type="number" min="0" step="1" placeholder="Qtd inicial" value={stock} onChange={(e) => setStock(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+            <input type="number" min="0" step="1" placeholder="Estoque mínimo" value={minStock} onChange={(e) => setMinStock(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
+          </div>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+            <button type="button" className="btn" onClick={() => setShowNewForm(false)}>Cancelar</button>
+            <button type="submit" className="btn" style={{ background: "var(--accent)", color: "var(--on-accent)", borderColor: "var(--accent)" }}>Salvar peça</button>
+          </div>
+        </form>
+      )}
+
+      <form onSubmit={handleEntry} className="rcard" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
+        <strong style={{ fontSize: 14 }}>Entrada rápida de mercadoria:</strong>
+        <select
+          value={entryPartId}
+          onChange={(e) => setEntryPartId(e.target.value)}
+          style={{ height: 42, minWidth: 220, flex: "1 1 220px", padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }}
+        >
+          <option value="">Selecione uma peça...</option>
+          {[...parts].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")).map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name} ({p.sku}) — saldo: {p.stock}
+            </option>
+          ))}
+        </select>
+        <input
+          type="number"
+          min="1"
+          step="1"
+          placeholder="Qtd"
+          value={entryQty}
+          onChange={(e) => setEntryQty(e.target.value)}
+          style={{ width: 90, height: 42, padding: "0 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }}
+        />
+        <input
+          type="number"
+          min="0"
+          step="0.01"
+          placeholder="Novo preço (opcional)"
+          value={entryPrice}
+          onChange={(e) => setEntryPrice(e.target.value)}
+          style={{ width: 170, height: 42, padding: "0 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }}
+        />
+        <button type="submit" className="btn" disabled={!entryPartId}>Dar entrada</button>
+      </form>
+
+      <ul className="rcards only-mobile" aria-label="Lista de estoque">
+        {rows.map((p) => (
+          <li className="rcard" key={p.id}>
+            <div className="rcard-top">
+              <span className="part-name">{p.name}</span>
+              <strong style={{ fontVariantNumeric: "tabular-nums" }}>{brl(p.price)}</strong>
+            </div>
+            <div className="part-meta">
+              <span className="mono">{p.sku}</span> · {p.brand} · Local <strong className="mono">{p.shelf}</strong>
+            </div>
+            <div className="rcard-mid">
+              <StockBadge part={p} />
+              <span className="muted" style={{ fontSize: 13 }}>Mín: {p.minStock} · Margem: {marginPct(p.price, p.cost).toLocaleString("pt-BR")}%</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      <div className="table-wrap only-desktop">
         <table className="t">
           <thead>
             <tr>

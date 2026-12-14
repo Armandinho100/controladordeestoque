@@ -10,7 +10,24 @@ export interface AppState {
   movements: Movement[];
 }
 
+export interface NewPartInput {
+  name: string;
+  sku?: string;
+  brand?: string;
+  barcode?: string;
+  oem?: string[];
+  shelf?: string;
+  cost: number;
+  price: number;
+  stock: number;
+  minStock?: number;
+  applicationText?: string;
+}
+
 const KEY = "autopecas:v1";
+
+let seq = 0;
+const uid = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${(seq++).toString(36)}`;
 
 function initial(): AppState {
   try {
@@ -47,7 +64,7 @@ export const actions = {
     const part = state.parts.find((p) => p.id === partId);
     if (!part) return;
     const inCart = state.cart[partId] ?? 0;
-    if (inCart >= part.stock) return; // não deixa vender mais do que existe
+    if (inCart >= part.stock) return;
     commit({ ...state, cart: { ...state.cart, [partId]: inCart + 1 } });
   },
   decFromCart(partId: string) {
@@ -60,7 +77,6 @@ export const actions = {
   clearCart() {
     commit({ ...state, cart: {} });
   },
-  /** Devolve a venda, ou lança InsufficientStockError sem mudar nada. */
   finalizeSale(payment: PaymentMethod): Sale {
     const r = completeSale(state.parts, state.cart, payment);
     commit({
@@ -74,6 +90,84 @@ export const actions = {
   recordCount(partId: string, counted: number) {
     const r = applyCount(state.parts, partId, counted);
     commit({ ...state, parts: r.parts, movements: r.movement ? [r.movement, ...state.movements] : state.movements });
+  },
+  addPart(input: NewPartInput): Part {
+    const cleanName = input.name.trim();
+    if (!cleanName) throw new Error("Informe o nome da peça");
+    if (input.price < 0 || input.cost < 0 || !Number.isInteger(input.stock) || input.stock < 0) {
+      throw new Error("Valores ou quantidade inválidos");
+    }
+
+    const id = uid("p");
+    const sku = (input.sku?.trim() || `PEC-${state.parts.length + 101}`).toUpperCase();
+    const minStock = input.minStock !== undefined && input.minStock >= 0 ? Math.floor(input.minStock) : 2;
+    const appText = input.applicationText?.trim();
+
+    const newPart: Part = {
+      id,
+      sku,
+      name: cleanName,
+      brand: input.brand?.trim() || "Genérica",
+      oem: (input.oem ?? []).filter(Boolean),
+      barcode: input.barcode?.trim() || undefined,
+      shelf: input.shelf?.trim().toUpperCase() || "A1",
+      cost: input.cost,
+      price: input.price,
+      stock: input.stock,
+      minStock,
+      applications: appText ? [{ make: appText, model: "", yearFrom: 1990, yearTo: 2030 }] : [],
+      equivalentIds: [],
+    };
+
+    const nextMovements =
+      input.stock > 0
+        ? [
+            {
+              id: uid("m"),
+              at: new Date().toISOString(),
+              partId: id,
+              delta: input.stock,
+              reason: "entrada" as const,
+            },
+            ...state.movements,
+          ]
+        : state.movements;
+
+    commit({
+      ...state,
+      parts: [newPart, ...state.parts],
+      movements: nextMovements,
+    });
+    return newPart;
+  },
+  addStockEntry(partId: string, qty: number, newPrice?: number) {
+    const part = state.parts.find((p) => p.id === partId);
+    if (!part) throw new Error("Peça não encontrada");
+    if (!Number.isInteger(qty) || qty <= 0) throw new Error("Quantidade de entrada deve ser maior que zero");
+
+    const updatedParts = state.parts.map((p) =>
+      p.id === partId
+        ? {
+            ...p,
+            stock: p.stock + qty,
+            price: typeof newPrice === "number" && newPrice > 0 ? newPrice : p.price,
+          }
+        : p,
+    );
+
+    const mov: Movement = {
+      id: uid("m"),
+      at: new Date().toISOString(),
+      partId,
+      delta: qty,
+      reason: "entrada",
+    };
+
+    commit({
+      ...state,
+      parts: updatedParts,
+      movements: [mov, ...state.movements],
+    });
   },
   resetDemo() {
     commit({ parts: seedParts, cart: {}, sales: [], movements: [] });
