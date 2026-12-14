@@ -7,6 +7,9 @@ export const supabaseEnabled = Boolean(url && anonKey);
 
 export const supabase = supabaseEnabled
   ? createClient(url!, anonKey!, {
-      auth: { persistSession: false, autoRefreshToken: false },
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+      },
     })
   : null;
