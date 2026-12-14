@@ -1,0 +1,1700 @@
+This file is a merged representation of the entire codebase, combined into a single document by Repomix.
+
+<file_summary>
+This section contains a summary of this file.
+
+<purpose>
+This file contains a packed representation of the entire repository's contents.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+</purpose>
+
+<file_format>
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  - File path as an attribute
+  - Full contents of the file
+</file_format>
+
+<usage_guidelines>
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+</usage_guidelines>
+
+<notes>
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+</notes>
+
+</file_summary>
+
+<directory_structure>
+public/
+  icon.svg
+src/
+  domain/
+    companions.test.ts
+    companions.ts
+    search.test.ts
+    search.ts
+    seed.ts
+    stock.test.ts
+    stock.ts
+    types.ts
+  screens/
+    Balcao.tsx
+    Contar.tsx
+    Estoque.tsx
+  App.tsx
+  main.tsx
+  store.ts
+  styles.css
+  ui.tsx
+.gitignore
+index.html
+package.json
+README.md
+tsconfig.json
+vite.config.ts
+</directory_structure>
+
+<files>
+This section contains the contents of the repository's files.
+
+<file path="public/icon.svg">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#1F2933"/><g fill="none" stroke="#FF6A13" stroke-width="32" stroke-linejoin="round"><path d="M256 96l139 80v160l-139 80-139-80V176z"/><circle cx="256" cy="256" r="52"/></g></svg>
+</file>
+
+<file path="src/domain/companions.test.ts">
+import { describe, expect, it } from "vitest";
+import { suggestCompanions } from "./companions";
+import { seedParts } from "./seed";
+
+describe("suggestCompanions", () => {
+  it("sugere disco e fluido para quem leva pastilha", () => {
+    const s = suggestCompanions({ p1: 1 }, seedParts).map((p) => p.sku);
+    expect(s).toEqual(["DSC-0231", "FLU-0107"]);
+  });
+  it("não repete o que já está no carrinho", () => {
+    const s = suggestCompanions({ p1: 1, p4: 1 }, seedParts).map((p) => p.sku);
+    expect(s).not.toContain("DSC-0231");
+    expect(s).toContain("FLU-0107");
+  });
+  it("não sugere um tipo de peça que já está no carrinho, mesmo de outra marca", () => {
+    const s = suggestCompanions({ p2: 1, p4: 1 }, seedParts).map((p) => p.sku);
+    expect(s).toEqual(["FLU-0107"]);
+  });
+  it("carrinho vazio não sugere nada", () => {
+    expect(suggestCompanions({}, seedParts)).toEqual([]);
+  });
+});
+</file>
+
+<file path="src/domain/companions.ts">
+import { normalize } from "./search";
+import type { Part } from "./types";
+
+/**
+ * Venda casada: peça que costuma ir junto. Chave = primeira palavra do nome da
+ * peça no carrinho; valor = palavras que identificam as sugestões.
+ * Regras fixas por enquanto; no futuro vêm do histórico de vendas da loja.
+ */
+const COMPANIONS: Record<string, string[]> = {
+  pastilha: ["disco", "fluido"],
+  disco: ["pastilha", "fluido"],
+  filtro: ["oleo"],
+  vela: ["cabo"],
+};
+
+const firstWord = (p: Part) => normalize(p.name).split(" ")[0] ?? "";
+
+/** Sugere peças com saldo que ainda não estão no carrinho. */
+export function suggestCompanions(cart: Record<string, number>, parts: Part[], limit = 2): Part[] {
+  const inCart = parts.filter((p) => (cart[p.id] ?? 0) > 0);
+  // Palavras que o carrinho já cobre: não sugerir "pastilha" se já há uma, de qualquer marca.
+  const covered = new Set(inCart.flatMap((p) => normalize(p.name).split(" ")));
+  const wanted = new Set(inCart.flatMap((p) => COMPANIONS[firstWord(p)] ?? []).filter((w) => !covered.has(w)));
+  const seen = new Set<string>();
+  const out: Part[] = [];
+  for (const word of wanted) {
+    const match = parts.find(
+      (p) => p.stock > 0 && !(cart[p.id] > 0) && !seen.has(p.id) && normalize(p.name).split(" ").includes(word),
+    );
+    if (match) {
+      seen.add(match.id);
+      out.push(match);
+    }
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+</file>
+
+<file path="src/domain/search.test.ts">
+import { describe, expect, it } from "vitest";
+import { seedParts } from "./seed";
+import { editDistance, findInStockEquivalent, normalize, searchParts } from "./search";
+
+const names = (q: string, o = {}) => searchParts(seedParts, q, o).map((h) => h.part.sku);
+
+describe("normalize", () => {
+  it("tira acento e símbolos", () => {
+    expect(normalize("Bomba d'água  ÓLEO!")).toBe("bomba d agua oleo");
+  });
+});
+
+describe("editDistance", () => {
+  it("conta trocas e respeita o limite", () => {
+    expect(editDistance("pastilha", "patilha")).toBe(1);
+    expect(editDistance("abc", "xyz", 1)).toBe(2);
+  });
+});
+
+describe("searchParts", () => {
+  it("acha por nome e veículo", () => {
+    const r = names("pastilha gol");
+    expect(r).toEqual(expect.arrayContaining(["PST-0412", "PST-0418", "PST-0425"]));
+    expect(r).not.toContain("FIL-0310");
+  });
+
+  it("tolera erro de digitação e sinônimo", () => {
+    expect(names("patilha gol")).toContain("PST-0412");
+    expect(names("pastlha gol")).toContain("PST-0412");
+  });
+
+  it("filtra pelo ano do veículo", () => {
+    expect(names("pastilha gol 2010")).toContain("PST-0412");
+    expect(names("pastilha gol 2020")).toHaveLength(0);
+  });
+
+  it("acha por código interno, OEM e código de barras", () => {
+    expect(names("PST-0418")[0]).toBe("PST-0418");
+    expect(names("5u0698151b")[0]).toBe("PST-0425");
+    expect(names("7890000002317")).toEqual(["DSC-0231"]);
+  });
+
+  it("não devolve nada quando uma palavra não bate", () => {
+    expect(names("pastilha foguete")).toEqual([]);
+  });
+
+  it("coloca quem tem saldo na frente em caso de empate de relevância", () => {
+    const r = searchParts(seedParts, "pastilha gol");
+    const outIndex = r.findIndex((h) => h.part.stock === 0);
+    const lastInStock = r.map((h) => h.part.stock > 0).lastIndexOf(true);
+    expect(outIndex).toBeGreaterThan(lastInStock);
+  });
+
+  it("só com saldo", () => {
+    expect(names("pastilha gol", { onlyInStock: true })).not.toContain("PST-0425");
+  });
+
+  it("sugere equivalente em estoque quando a peça falta", () => {
+    const trw = seedParts.find((p) => p.sku === "PST-0425")!;
+    expect(findInStockEquivalent(trw, seedParts)?.sku).toBe("PST-0412");
+  });
+});
+</file>
+
+<file path="src/domain/search.ts">
+import type { Part } from "./types";
+
+/** Minúsculas, sem acento, só letras/números/espaço. */
+export function normalize(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** Distância de edição limitada: devolve `max + 1` se passar do limite. */
+export function editDistance(a: string, b: string, max = 2): number {
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+      rowMin = Math.min(rowMin, cur[j]);
+    }
+    if (rowMin > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/** Apelidos comuns de balcão. Chave e valor já normalizados. */
+const SYNONYMS: Record<string, string> = {
+  patilha: "pastilha",
+  pastilhas: "pastilha",
+  lona: "pastilha",
+  discos: "disco",
+  filtros: "filtro",
+  velas: "vela",
+  amortecedores: "amortecedor",
+  correias: "correia",
+  oleo: "oleo",
+};
+
+const isYear = (t: string) => /^(19|20)\d{2}$/.test(t);
+
+interface Indexed {
+  part: Part;
+  words: string[];
+  codes: string[];
+  vehicleText: string[];
+}
+
+function indexPart(part: Part): Indexed {
+  const words = normalize(`${part.name} ${part.brand}`).split(" ").filter(Boolean);
+  const codes = [part.sku, part.barcode ?? "", ...part.oem].map((c) => normalize(c).replace(/ /g, ""));
+  const vehicleText = part.applications.flatMap((v) =>
+    normalize(`${v.make} ${v.model} ${v.engine ?? ""}`).split(" ").filter(Boolean),
+  );
+  return { part, words, codes, vehicleText };
+}
+
+function scoreToken(token: string, ix: Indexed): number {
+  if (isYear(token)) {
+    const y = Number(token);
+    const fits = ix.part.applications.some((v) => y >= v.yearFrom && y <= v.yearTo);
+    return fits ? 5 : ix.part.applications.length === 0 ? 1 : 0;
+  }
+  const compact = token.replace(/ /g, "");
+  let best = 0;
+
+  for (const code of ix.codes) {
+    if (!code) continue;
+    if (code === compact) best = Math.max(best, 100);
+    else if (compact.length >= 3 && code.startsWith(compact)) best = Math.max(best, 60);
+    else if (compact.length >= 4 && code.includes(compact)) best = Math.max(best, 35);
+  }
+  for (const w of ix.words) {
+    if (w === token) best = Math.max(best, 30);
+    else if (token.length >= 2 && w.startsWith(token)) best = Math.max(best, 22);
+    else if (token.length >= 4 && editDistance(w, token, token.length >= 7 ? 2 : 1) <= (token.length >= 7 ? 2 : 1)) {
+      best = Math.max(best, 15);
+    }
+  }
+  for (const w of ix.vehicleText) {
+    if (w === token) best = Math.max(best, 20);
+    else if (token.length >= 2 && w.startsWith(token)) best = Math.max(best, 12);
+    else if (token.length >= 4 && editDistance(w, token, 1) <= 1) best = Math.max(best, 8);
+  }
+  return best;
+}
+
+export interface SearchOptions {
+  onlyInStock?: boolean;
+  limit?: number;
+}
+
+export interface SearchHit {
+  part: Part;
+  score: number;
+}
+
+/**
+ * Busca universal: todas as palavras da consulta precisam bater em algum campo
+ * (nome, marca, códigos, veículo). Tolera erro de digitação e acento.
+ * Empate: quem tem saldo vem primeiro.
+ */
+export function searchParts(parts: Part[], query: string, opts: SearchOptions = {}): SearchHit[] {
+  const q = normalize(query);
+  const tokens = q
+    .split(" ")
+    .filter(Boolean)
+    .map((t) => SYNONYMS[t] ?? t);
+  const pool = opts.onlyInStock ? parts.filter((p) => p.stock > 0) : parts;
+  if (tokens.length === 0) {
+    return pool.slice(0, opts.limit ?? 50).map((part) => ({ part, score: 0 }));
+  }
+  const hits: SearchHit[] = [];
+  for (const part of pool) {
+    const ix = indexPart(part);
+    let total = 0;
+    let ok = true;
+    for (const t of tokens) {
+      const s = scoreToken(t, ix);
+      if (s <= 0) {
+        ok = false;
+        break;
+      }
+      total += s;
+    }
+    if (ok) hits.push({ part, score: total });
+  }
+  hits.sort((a, b) => b.score - a.score || Number(b.part.stock > 0) - Number(a.part.stock > 0) || a.part.price - b.part.price);
+  return hits.slice(0, opts.limit ?? 50);
+}
+
+/** Primeira peça equivalente que tem saldo, para sugerir quando a original falta. */
+export function findInStockEquivalent(part: Part, all: Part[]): Part | undefined {
+  return part.equivalentIds
+    .map((id) => all.find((p) => p.id === id))
+    .find((p): p is Part => !!p && p.stock > 0);
+}
+</file>
+
+<file path="src/domain/seed.ts">
+import type { Part, Vehicle } from "./types";
+
+/**
+ * DADOS DE EXEMPLO para desenvolvimento e demonstração.
+ * Códigos, marcas e aplicações por veículo são ilustrativos e NÃO devem ser
+ * usados como catálogo real de compatibilidade.
+ */
+const gol: Vehicle = { make: "VW", model: "Gol", engine: "1.0", yearFrom: 2008, yearTo: 2013 };
+const palio: Vehicle = { make: "Fiat", model: "Palio", engine: "1.0", yearFrom: 2008, yearTo: 2016 };
+const onix: Vehicle = { make: "Chevrolet", model: "Onix", engine: "1.4", yearFrom: 2013, yearTo: 2019 };
+
+export const seedParts: Part[] = [
+  {
+    id: "p1", sku: "PST-0412", name: "Pastilha de freio dianteira", brand: "Fras-le",
+    oem: ["5U0698151"], barcode: "7890000004121", shelf: "C3-P2",
+    cost: 52, price: 89.9, stock: 8, minStock: 4, applications: [gol], equivalentIds: ["p2", "p3"],
+  },
+  {
+    id: "p2", sku: "PST-0418", name: "Pastilha de freio dianteira", brand: "Cobreq",
+    oem: ["5U0698151A"], barcode: "7890000004183", shelf: "C3-P2",
+    cost: 41, price: 74.9, stock: 3, minStock: 4, applications: [gol], equivalentIds: ["p1", "p3"],
+  },
+  {
+    id: "p3", sku: "PST-0425", name: "Pastilha de freio dianteira", brand: "TRW",
+    oem: ["5U0698151B"], barcode: "7890000004251", shelf: "C3-P3",
+    cost: 70, price: 112, stock: 0, minStock: 3, applications: [gol], equivalentIds: ["p1", "p2"],
+  },
+  {
+    id: "p4", sku: "DSC-0231", name: "Disco de freio dianteiro (par)", brand: "Fremax",
+    oem: ["6Q0615301"], barcode: "7890000002317", shelf: "C3-P4",
+    cost: 140, price: 219, stock: 5, minStock: 2, applications: [gol], equivalentIds: [],
+  },
+  {
+    id: "p5", sku: "FLU-0107", name: "Fluido de freio DOT 4 500 ml", brand: "Varga",
+    oem: [], barcode: "7890000001075", shelf: "B1-P1",
+    cost: 11, price: 21.9, stock: 24, minStock: 10, applications: [gol, palio, onix], equivalentIds: [],
+  },
+  {
+    id: "p6", sku: "FIL-0310", name: "Filtro de óleo", brand: "Tecfil",
+    oem: ["PSL140"], barcode: "7890000003101", shelf: "A2-P1",
+    cost: 14, price: 29.9, stock: 2, minStock: 12, applications: [gol, palio], equivalentIds: [],
+  },
+  {
+    id: "p7", sku: "VEL-0088", name: "Vela de ignição", brand: "NGK",
+    oem: ["BKR6E"], barcode: "7890000000880", shelf: "A1-P3",
+    cost: 16, price: 34.5, stock: 5, minStock: 16, applications: [gol, palio], equivalentIds: [],
+  },
+  {
+    id: "p8", sku: "COR-0154", name: "Correia dentada", brand: "Gates",
+    oem: ["5504"], barcode: "7890000001549", shelf: "D1-P2",
+    cost: 48, price: 92, stock: 1, minStock: 4, applications: [gol], equivalentIds: [],
+  },
+  {
+    id: "p9", sku: "AMT-0971", name: "Amortecedor traseiro", brand: "Cofap",
+    oem: ["GP32511"], barcode: "7890000009711", shelf: "E2-P1",
+    cost: 190, price: 310, stock: 4, minStock: 2, applications: [palio], equivalentIds: [],
+  },
+  {
+    id: "p10", sku: "BMB-0422", name: "Bomba d'água", brand: "Nakata",
+    oem: ["NKBA1"], barcode: "7890000004229", shelf: "D2-P1",
+    cost: 96, price: 168, stock: 3, minStock: 2, applications: [onix], equivalentIds: [],
+  },
+  {
+    id: "p11", sku: "EMB-0067", name: "Kit de embreagem", brand: "Sachs",
+    oem: ["6290"], barcode: "7890000000675", shelf: "E1-P1",
+    cost: 410, price: 640, stock: 4, minStock: 1, applications: [onix], equivalentIds: [],
+  },
+];
+</file>
+
+<file path="src/domain/stock.test.ts">
+import { describe, expect, it } from "vitest";
+import { seedParts } from "./seed";
+import { applyCount, completeSale, InsufficientStockError, marginPct, stockLevel } from "./stock";
+
+describe("stockLevel", () => {
+  it("classifica ok, baixo e em falta", () => {
+    expect(stockLevel({ stock: 8, minStock: 4 })).toBe("ok");
+    expect(stockLevel({ stock: 4, minStock: 4 })).toBe("low");
+    expect(stockLevel({ stock: 0, minStock: 4 })).toBe("out");
+  });
+});
+
+describe("completeSale", () => {
+  it("baixa o estoque, registra movimentação e soma o total", () => {
+    const r = completeSale(seedParts, { p1: 2, p5: 1 }, "pix", new Date("2026-12-13T12:00:00Z"));
+    expect(r.parts.find((p) => p.id === "p1")!.stock).toBe(6);
+    expect(r.parts.find((p) => p.id === "p5")!.stock).toBe(23);
+    expect(r.sale.total).toBeCloseTo(2 * 89.9 + 21.9, 2);
+    expect(r.movements.map((m) => m.delta).sort((a, b) => a - b)).toEqual([-2, -1]);
+    expect(r.movements.every((m) => m.ref === r.sale.id)).toBe(true);
+  });
+
+  it("não altera o estoque original", () => {
+    completeSale(seedParts, { p1: 1 }, "dinheiro");
+    expect(seedParts.find((p) => p.id === "p1")!.stock).toBe(8);
+  });
+
+  it("é tudo ou nada quando falta saldo em uma linha", () => {
+    expect(() => completeSale(seedParts, { p1: 1, p3: 1 }, "pix")).toThrow(InsufficientStockError);
+  });
+
+  it("recusa venda vazia", () => {
+    expect(() => completeSale(seedParts, {}, "pix")).toThrow();
+  });
+});
+
+describe("applyCount", () => {
+  it("registra a diferença do inventário", () => {
+    const r = applyCount(seedParts, "p1", 7);
+    expect(r.parts.find((p) => p.id === "p1")!.stock).toBe(7);
+    expect(r.movement).toMatchObject({ delta: -1, reason: "inventario" });
+  });
+  it("sem diferença não gera movimentação", () => {
+    expect(applyCount(seedParts, "p1", 8).movement).toBeUndefined();
+  });
+  it("rejeita contagem inválida", () => {
+    expect(() => applyCount(seedParts, "p1", -1)).toThrow();
+    expect(() => applyCount(seedParts, "p1", 1.5)).toThrow();
+  });
+});
+
+describe("marginPct", () => {
+  it("calcula a margem sobre o preço", () => {
+    expect(marginPct(100, 69)).toBe(31);
+  });
+});
+</file>
+
+<file path="src/domain/stock.ts">
+import type { Movement, Part, PaymentMethod, Sale, SaleLine, StockLevel } from "./types";
+
+export function stockLevel(part: Pick<Part, "stock" | "minStock">): StockLevel {
+  if (part.stock <= 0) return "out";
+  if (part.stock <= part.minStock) return "low";
+  return "ok";
+}
+
+export class InsufficientStockError extends Error {
+  constructor(
+    public readonly partId: string,
+    public readonly wanted: number,
+    public readonly available: number,
+  ) {
+    super(`Saldo insuficiente (${available} un. disponíveis, ${wanted} pedidas)`);
+    this.name = "InsufficientStockError";
+  }
+}
+
+let counter = 0;
+const uid = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${(counter++).toString(36)}`;
+
+export interface SaleResult {
+  parts: Part[];
+  sale: Sale;
+  movements: Movement[];
+}
+
+/**
+ * Fecha uma venda: valida o saldo de todas as linhas antes de baixar qualquer uma
+ * (tudo ou nada) e devolve o novo estoque, a venda e as movimentações.
+ */
+export function completeSale(
+  parts: Part[],
+  cart: Record<string, number>,
+  payment: PaymentMethod,
+  now: Date = new Date(),
+): SaleResult {
+  const entries = Object.entries(cart).filter(([, qty]) => qty > 0);
+  if (entries.length === 0) throw new Error("Venda sem itens");
+
+  const byId = new Map(parts.map((p) => [p.id, p]));
+  const lines: SaleLine[] = [];
+  for (const [partId, qty] of entries) {
+    const part = byId.get(partId);
+    if (!part) throw new Error(`Peça não encontrada: ${partId}`);
+    if (part.stock < qty) throw new InsufficientStockError(partId, qty, part.stock);
+    lines.push({ partId, qty, unitPrice: part.price, unitCost: part.cost });
+  }
+
+  const saleId = uid("v");
+  const at = now.toISOString();
+  const movements: Movement[] = lines.map((l) => ({
+    id: uid("m"),
+    at,
+    partId: l.partId,
+    delta: -l.qty,
+    reason: "venda",
+    ref: saleId,
+  }));
+  const sold = new Map(lines.map((l) => [l.partId, l.qty]));
+  const next = parts.map((p) => (sold.has(p.id) ? { ...p, stock: p.stock - (sold.get(p.id) as number) } : p));
+  const total = round2(lines.reduce((s, l) => s + l.unitPrice * l.qty, 0));
+
+  return { parts: next, sale: { id: saleId, at, payment, lines, total }, movements };
+}
+
+/** Ajuste de inventário: o saldo contado vira o saldo do sistema. */
+export function applyCount(
+  parts: Part[],
+  partId: string,
+  counted: number,
+  now: Date = new Date(),
+): { parts: Part[]; movement?: Movement } {
+  const part = parts.find((p) => p.id === partId);
+  if (!part) throw new Error(`Peça não encontrada: ${partId}`);
+  if (!Number.isInteger(counted) || counted < 0) throw new Error("Contagem inválida");
+  const delta = counted - part.stock;
+  if (delta === 0) return { parts };
+  return {
+    parts: parts.map((p) => (p.id === partId ? { ...p, stock: counted } : p)),
+    movement: { id: uid("m"), at: now.toISOString(), partId, delta, reason: "inventario" },
+  };
+}
+
+export const round2 = (n: number) => Math.round(n * 100) / 100;
+
+export const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+/** Margem sobre o preço de venda, em %. */
+export function marginPct(price: number, cost: number): number {
+  return price <= 0 ? 0 : round2(((price - cost) / price) * 100);
+}
+</file>
+
+<file path="src/domain/types.ts">
+export interface Vehicle {
+  make: string;
+  model: string;
+  /** Motor ou versão, ex.: "1.0". */
+  engine?: string;
+  yearFrom: number;
+  yearTo: number;
+}
+
+export interface Part {
+  id: string;
+  /** Código interno da loja. */
+  sku: string;
+  name: string;
+  brand: string;
+  /** Códigos OEM e de fabricante equivalentes. */
+  oem: string[];
+  barcode?: string;
+  /** Local físico, ex.: "C3-P2". */
+  shelf: string;
+  cost: number;
+  price: number;
+  stock: number;
+  /** Abaixo ou igual a este saldo o item aparece como "baixo". */
+  minStock: number;
+  applications: Vehicle[];
+  /** Peças que podem substituir esta quando faltar. */
+  equivalentIds: string[];
+}
+
+export type StockLevel = "ok" | "low" | "out";
+
+export type PaymentMethod = "dinheiro" | "pix" | "cartao";
+
+export interface SaleLine {
+  partId: string;
+  qty: number;
+  unitPrice: number;
+  unitCost: number;
+}
+
+export interface Sale {
+  id: string;
+  at: string;
+  payment: PaymentMethod;
+  lines: SaleLine[];
+  total: number;
+}
+
+export interface Movement {
+  id: string;
+  at: string;
+  partId: string;
+  /** Negativo = saída, positivo = entrada. */
+  delta: number;
+  reason: "venda" | "entrada" | "inventario";
+  ref?: string;
+}
+</file>
+
+<file path="src/screens/Balcao.tsx">
+import { useEffect, useMemo, useRef, useState } from "react";
+import { suggestCompanions } from "../domain/companions";
+import { findInStockEquivalent, searchParts } from "../domain/search";
+import { brl, InsufficientStockError } from "../domain/stock";
+import type { PaymentMethod } from "../domain/types";
+import { actions, useAppState } from "../store";
+import { Icon, StockBadge } from "../ui";
+
+const PAYMENTS: { id: PaymentMethod; label: string }[] = [
+  { id: "dinheiro", label: "Dinheiro" },
+  { id: "pix", label: "Pix" },
+  { id: "cartao", label: "Cartão" },
+];
+
+export function Balcao() {
+  const { parts, cart } = useAppState();
+  const [query, setQuery] = useState("");
+  const [onlyStock, setOnlyStock] = useState(false);
+  const [payment, setPayment] = useState<PaymentMethod>("pix");
+  const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const hits = useMemo(() => searchParts(parts, query, { onlyInStock: onlyStock }), [parts, query, onlyStock]);
+  const lines = useMemo(
+    () =>
+      Object.entries(cart)
+        .map(([id, qty]) => ({ part: parts.find((p) => p.id === id), qty }))
+        .filter((l): l is { part: NonNullable<typeof l.part>; qty: number } => !!l.part && l.qty > 0),
+    [cart, parts],
+  );
+  const total = lines.reduce((s, l) => s + l.part.price * l.qty, 0);
+  const units = lines.reduce((s, l) => s + l.qty, 0);
+  const suggestions = useMemo(() => suggestCompanions(cart, parts), [cart, parts]);
+
+  /** Botão da linha: adiciona, ou leva ao equivalente quando a peça falta. */
+  const actionFor = (part: (typeof parts)[number], addClass = "") => {
+    if (part.stock > 0) {
+      const full = (cart[part.id] ?? 0) >= part.stock;
+      return (
+        <button className={`btn ${addClass}`} disabled={full} onClick={() => actions.addToCart(part.id)}>
+          <Icon.Plus />
+          {full ? "No limite" : "Adicionar"}
+        </button>
+      );
+    }
+    const equiv = findInStockEquivalent(part, parts);
+    return (
+      <button className="btn btn-dashed" disabled={!equiv} onClick={() => equiv && setQuery(equiv.sku)}>
+        {equiv ? "Ver equivalente em estoque" : "Sem equivalente"}
+      </button>
+    );
+  };
+
+  const finalize = () => {
+    if (lines.length === 0) return;
+    try {
+      const sale = actions.finalizeSale(payment);
+      setToast({ text: `Venda de ${brl(sale.total)} concluída. Estoque atualizado.` });
+    } catch (e) {
+      setToast({ text: e instanceof InsufficientStockError ? e.message : "Não foi possível concluir a venda.", error: true });
+    }
+  };
+  const finalizeRef = useRef(finalize);
+  finalizeRef.current = finalize;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(e.target.tagName);
+      if (e.key === "/" && !typing) {
+        e.preventDefault();
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      } else if (e.key === "F4") {
+        e.preventDefault();
+        finalizeRef.current();
+      } else if (e.key === "Escape" && document.activeElement === inputRef.current) {
+        setQuery("");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3500);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  return (
+    <div className="balcao">
+      <section className="stack" aria-label="Busca de peças">
+        <div className="stack" style={{ gap: 8 }}>
+          <label htmlFor="q" className="muted" style={{ fontSize: 13, fontWeight: 600 }}>
+            Buscar peça, veículo, código OEM ou código de barras
+          </label>
+          <div className="search">
+            <Icon.Search />
+            <input
+              id="q"
+              ref={inputRef}
+              type="search"
+              autoFocus
+              autoComplete="off"
+              placeholder="ex.: pastilha gol 2010"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                // Leitor de código de barras USB digita o código e envia Enter.
+                if (e.key === "Enter" && hits.length === 1 && hits[0].part.stock > 0) {
+                  actions.addToCart(hits[0].part.id);
+                  setQuery("");
+                }
+              }}
+            />
+            <span className="kbd" aria-hidden="true">/</span>
+          </div>
+        </div>
+
+        <div className="chips">
+          <button className="chip" aria-pressed={onlyStock} onClick={() => setOnlyStock((v) => !v)}>
+            Só com saldo
+          </button>
+          <span className="muted" style={{ marginLeft: "auto", fontSize: 13 }} aria-live="polite">
+            {hits.length} {hits.length === 1 ? "resultado" : "resultados"} · dados de exemplo
+          </span>
+        </div>
+
+        {hits.length === 0 ? (
+          <div className="empty">
+            Nada encontrado para “{query}”.
+            <br />
+            Tente só o nome da peça, o veículo ou parte do código.
+          </div>
+        ) : (
+          <>
+          <ul className="rcards only-mobile" aria-label="Resultados">
+            {hits.map(({ part }) => {
+              const equiv = part.stock <= 0 ? findInStockEquivalent(part, parts) : undefined;
+              return (
+                <li className="rcard" key={part.id}>
+                  <div className="rcard-top">
+                    <span className="part-name">{part.name}</span>
+                    <strong style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{brl(part.price)}</strong>
+                  </div>
+                  <div className="part-meta"><span className="mono">{part.sku}</span> · {part.brand}</div>
+                  <div className="rcard-mid">
+                    <StockBadge part={part} />
+                    {part.stock > 0 ? (
+                      <span className="muted" style={{ fontSize: 13 }}>Prateleira <strong className="mono" style={{ color: "var(--text)" }}>{part.shelf}</strong></span>
+                    ) : equiv ? (
+                      <span className="equiv" style={{ margin: 0 }}>Equivalente: {equiv.sku}</span>
+                    ) : null}
+                  </div>
+                  {actionFor(part, "add")}
+                </li>
+              );
+            })}
+          </ul>
+          <div className="table-wrap only-desktop">
+            <table className="t">
+              <thead>
+                <tr>
+                  <th scope="col" style={{ width: "38%" }}>Peça</th>
+                  <th scope="col" style={{ width: "11%" }}>Local</th>
+                  <th scope="col" style={{ width: "18%" }}>Saldo</th>
+                  <th scope="col" className="num" style={{ width: "14%" }}>Preço</th>
+                  <th scope="col" style={{ width: "19%" }}><span className="sr-only">Ação</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {hits.map(({ part }) => {
+                  const equiv = part.stock <= 0 ? findInStockEquivalent(part, parts) : undefined;
+                  return (
+                    <tr key={part.id}>
+                      <th scope="row">
+                        <div className="part-name">{part.name}</div>
+                        <div className="part-meta">
+                          <span className="mono">{part.sku}</span> · {part.brand}
+                        </div>
+                        {equiv && <div className="equiv">Equivalente em estoque: {equiv.sku}</div>}
+                      </th>
+                      <td className="mono">{part.stock > 0 ? part.shelf : "—"}</td>
+                      <td><StockBadge part={part} /></td>
+                      <td className="num price">{brl(part.price)}</td>
+                      <td className="num">{actionFor(part)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          </>
+        )}
+      </section>
+
+      <aside className="cart" aria-label="Venda atual">
+        <div className="cart-head">
+          <h2>Venda atual</h2>
+          <span className="muted" style={{ fontSize: 13 }}>{units === 1 ? "1 item" : `${units} itens`}</span>
+        </div>
+
+        {lines.length === 0 ? (
+          <div className="muted" style={{ padding: "32px 20px", textAlign: "center", lineHeight: 1.5 }}>
+            Nenhum item na venda.
+            <br />
+            Busque uma peça e toque em Adicionar.
+          </div>
+        ) : (
+          lines.map(({ part, qty }) => (
+            <div className="line" key={part.id}>
+              <div className="line-row">
+                <div className="part-name" style={{ fontSize: 14 }}>{part.name}</div>
+                <strong style={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>{brl(part.price * qty)}</strong>
+              </div>
+              <div className="line-row">
+                <span className="muted mono" style={{ fontSize: 12 }}>{part.sku} · {part.brand}</span>
+                <div className="qty">
+                  <button aria-label={`Diminuir ${part.name}`} onClick={() => actions.decFromCart(part.id)}>−</button>
+                  <span>{qty}</span>
+                  <button aria-label={`Aumentar ${part.name}`} disabled={qty >= part.stock} onClick={() => actions.addToCart(part.id)}>+</button>
+                </div>
+              </div>
+            </div>
+          ))
+        )}
+
+        {suggestions.length > 0 && (
+          <div className="suggest">
+            <h3>Quem leva isso costuma levar</h3>
+            <div className="chips">
+              {suggestions.map((s) => (
+                <button key={s.id} className="chip" onClick={() => actions.addToCart(s.id)}>
+                  + {s.name.split(" ").slice(0, 3).join(" ")} · {brl(s.price)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="cart-foot">
+          <div className="total">
+            <span className="muted">Total</span>
+            <strong>{brl(total)}</strong>
+          </div>
+          <div className="pay" role="group" aria-label="Forma de pagamento">
+            {PAYMENTS.map((p) => (
+              <button key={p.id} aria-pressed={payment === p.id} onClick={() => setPayment(p.id)}>{p.label}</button>
+            ))}
+          </div>
+          <button className="btn btn-primary" disabled={lines.length === 0} onClick={finalize}>
+            Finalizar venda <span className="kbd">F4</span>
+          </button>
+          {lines.length > 0 && (
+            <button className="btn" style={{ borderColor: "var(--border)" }} onClick={() => actions.clearCart()}>
+              Limpar venda
+            </button>
+          )}
+        </div>
+      </aside>
+
+      {toast && (
+        <div className={toast.error ? "toast error" : "toast"} role="status">
+          {toast.text}
+        </div>
+      )}
+    </div>
+  );
+}
+</file>
+
+<file path="src/screens/Contar.tsx">
+import { useMemo, useRef, useState } from "react";
+import { searchParts } from "../domain/search";
+import type { Part } from "../domain/types";
+import { actions, useAppState } from "../store";
+import { Icon } from "../ui";
+
+export function Contar() {
+  const { parts } = useAppState();
+  const [query, setQuery] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [counted, setCounted] = useState(0);
+  const [done, setDone] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const selected = parts.find((p) => p.id === selectedId) ?? null;
+  const hits = useMemo(() => (query.trim() ? searchParts(parts, query, { limit: 5 }) : []), [parts, query]);
+
+  const pick = (p: Part) => {
+    setSelectedId(p.id);
+    setCounted(p.stock);
+    setQuery("");
+    setDone(null);
+  };
+  const diff = selected ? counted - selected.stock : 0;
+
+  const confirm = () => {
+    if (!selected) return;
+    actions.recordCount(selected.id, counted);
+    setDone(
+      diff === 0
+        ? `${selected.sku}: confere com o sistema.`
+        : `${selected.sku}: saldo ajustado de ${selected.stock} para ${counted} un.`,
+    );
+    setSelectedId(null);
+    inputRef.current?.focus();
+  };
+
+  return (
+    <div className="stack" style={{ maxWidth: 460 }}>
+      <div className="stack" style={{ gap: 8 }}>
+        <label htmlFor="c" className="muted" style={{ fontSize: 13, fontWeight: 600 }}>
+          Código de barras, código da peça ou nome
+        </label>
+        <div className="search">
+          <Icon.Scan />
+          <input
+            id="c"
+            ref={inputRef}
+            type="search"
+            autoComplete="off"
+            autoFocus
+            placeholder="Passe o leitor ou digite"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && hits[0]) pick(hits[0].part);
+            }}
+          />
+        </div>
+        {hits.length > 0 && (
+          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+            {hits.map(({ part }) => (
+              <li key={part.id}>
+                <button className="btn" style={{ width: "100%", height: "auto", minHeight: 56, justifyContent: "space-between", textAlign: "left", padding: "8px 16px" }} onClick={() => pick(part)}>
+                  <span>
+                    <span className="part-name">{part.name}</span>
+                    <span className="part-meta" style={{ display: "block" }}>
+                      <span className="mono">{part.sku}</span> · {part.brand} · {part.shelf}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {done && (
+        <div className="notice" style={{ background: "var(--ok-bg)", color: "var(--ok-fg)" }} role="status">
+          <Icon.Check size={18} /> {done}
+        </div>
+      )}
+
+      {selected && (
+        <div className="count-box">
+          <div>
+            <div className="part-name" style={{ fontSize: 17 }}>{selected.name}</div>
+            <div className="part-meta">
+              <span className="mono">{selected.sku}</span> · {selected.brand} · Prateleira <strong className="mono">{selected.shelf}</strong>
+            </div>
+          </div>
+          <div className="total" style={{ borderTop: "1px solid var(--border)", paddingTop: 12 }}>
+            <span className="muted">Saldo no sistema</span>
+            <strong style={{ fontSize: 18 }}>{selected.stock} un.</strong>
+          </div>
+          <div className="stack" style={{ gap: 8 }}>
+            <span style={{ fontWeight: 600, fontSize: 14 }}>Quantidade contada</span>
+            <div className="stepper">
+              <button aria-label="Diminuir contagem" onClick={() => setCounted((c) => Math.max(0, c - 1))}>−</button>
+              <output aria-live="polite">{counted}</output>
+              <button className="plus" aria-label="Aumentar contagem" onClick={() => setCounted((c) => c + 1)}>+</button>
+            </div>
+          </div>
+          {diff === 0 ? (
+            <div className="notice" style={{ background: "var(--ok-bg)", color: "var(--ok-fg)" }}>
+              <Icon.Check size={18} /> Confere com o sistema
+            </div>
+          ) : (
+            <div className="notice" style={{ background: "var(--low-bg)", color: "var(--low-fg)" }}>
+              <Icon.Alert size={18} /> Diferença de {diff > 0 ? "+" : "−"}{Math.abs(diff)} un. · será registrada no inventário
+            </div>
+          )}
+          <button className="btn btn-primary" onClick={confirm}>Confirmar contagem</button>
+        </div>
+      )}
+    </div>
+  );
+}
+</file>
+
+<file path="src/screens/Estoque.tsx">
+import { useMemo, useState } from "react";
+import { searchParts } from "../domain/search";
+import { brl, marginPct, stockLevel } from "../domain/stock";
+import { actions, useAppState } from "../store";
+import { StockBadge } from "../ui";
+
+type Filter = "todos" | "out" | "low";
+const order = { out: 0, low: 1, ok: 2 } as const;
+
+export function Estoque() {
+  const { parts, sales, movements } = useAppState();
+  const [filter, setFilter] = useState<Filter>("todos");
+  const [query, setQuery] = useState("");
+
+  const counts = useMemo(() => {
+    let out = 0;
+    let low = 0;
+    let value = 0;
+    for (const p of parts) {
+      const l = stockLevel(p);
+      if (l === "out") out++;
+      else if (l === "low") low++;
+      value += p.cost * p.stock;
+    }
+    return { out, low, value };
+  }, [parts]);
+
+  const rows = useMemo(() => {
+    const base = searchParts(parts, query, { limit: 500 }).map((h) => h.part);
+    return base
+      .filter((p) => filter === "todos" || stockLevel(p) === filter)
+      .sort((a, b) => order[stockLevel(a)] - order[stockLevel(b)] || a.name.localeCompare(b.name, "pt-BR"));
+  }, [parts, query, filter]);
+
+  return (
+    <>
+      <div className="cards">
+        <div className="card"><span className="label">Peças cadastradas</span><span className="value">{parts.length}</span></div>
+        <div className="card"><span className="label">Em falta</span><span className="value" style={{ color: "var(--out-fg)" }}>{counts.out}</span></div>
+        <div className="card"><span className="label">Abaixo do mínimo</span><span className="value" style={{ color: "var(--low-fg)" }}>{counts.low}</span></div>
+        <div className="card"><span className="label">Valor em estoque (custo)</span><span className="value">{brl(counts.value)}</span></div>
+      </div>
+
+      <div className="chips">
+        <label className="sr-only" htmlFor="eq">Filtrar estoque</label>
+        <input
+          id="eq"
+          type="search"
+          placeholder="Filtrar por nome, código ou veículo"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          style={{ height: 44, minWidth: 260, padding: "0 14px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--surface)" }}
+        />
+        {(["todos", "out", "low"] as const).map((f) => (
+          <button key={f} className="chip" aria-pressed={filter === f} onClick={() => setFilter(f)}>
+            {f === "todos" ? "Todas" : f === "out" ? "Em falta" : "Baixo"}
+          </button>
+        ))}
+      </div>
+
+      <div className="table-wrap">
+        <table className="t">
+          <thead>
+            <tr>
+              <th scope="col" style={{ width: "34%" }}>Peça</th>
+              <th scope="col" style={{ width: "10%" }}>Local</th>
+              <th scope="col" style={{ width: "18%" }}>Saldo</th>
+              <th scope="col" className="num" style={{ width: "10%" }}>Mínimo</th>
+              <th scope="col" className="num" style={{ width: "14%" }}>Preço</th>
+              <th scope="col" className="num" style={{ width: "14%" }}>Margem</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((p) => (
+              <tr key={p.id}>
+                <th scope="row">
+                  <div className="part-name">{p.name}</div>
+                  <div className="part-meta"><span className="mono">{p.sku}</span> · {p.brand}</div>
+                </th>
+                <td className="mono">{p.shelf}</td>
+                <td><StockBadge part={p} /></td>
+                <td className="num">{p.minStock}</td>
+                <td className="num price">{brl(p.price)}</td>
+                <td className="num">{marginPct(p.price, p.cost).toLocaleString("pt-BR")}%</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <p className="muted" style={{ fontSize: 13 }}>
+        {sales.length} vendas e {movements.length} movimentações registradas neste aparelho.{" "}
+        <button className="btn" style={{ height: 36, marginLeft: 8 }} onClick={() => confirm("Voltar aos dados de exemplo? As vendas feitas aqui serão apagadas.") && actions.resetDemo()}>
+          Restaurar dados de exemplo
+        </button>
+      </p>
+    </>
+  );
+}
+</file>
+
+<file path="src/App.tsx">
+import { useEffect, useState } from "react";
+import { Balcao } from "./screens/Balcao";
+import { Contar } from "./screens/Contar";
+import { Estoque } from "./screens/Estoque";
+import { Icon } from "./ui";
+
+const ROUTES = [
+  { id: "balcao", label: "Balcão", icon: <Icon.Cart /> },
+  { id: "estoque", label: "Estoque", icon: <Icon.Box /> },
+  { id: "contar", label: "Contar", icon: <Icon.Scan /> },
+] as const;
+type RouteId = (typeof ROUTES)[number]["id"];
+
+const fromHash = (): RouteId => {
+  const h = window.location.hash.replace("#/", "");
+  return ROUTES.some((r) => r.id === h) ? (h as RouteId) : "balcao";
+};
+
+function useOnline() {
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+    };
+  }, []);
+  return online;
+}
+
+export function App() {
+  const [route, setRoute] = useState<RouteId>(fromHash);
+  const online = useOnline();
+  useEffect(() => {
+    const onHash = () => setRoute(fromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark"><Icon.Nut size={24} /></div>
+          [NOME DO APP]
+        </div>
+        <nav className="nav" aria-label="Principal">
+          {ROUTES.map((r) => (
+            <a key={r.id} href={`#/${r.id}`} aria-current={route === r.id ? "page" : undefined}>
+              {r.icon}
+              {r.label}
+            </a>
+          ))}
+        </nav>
+        <div className="status" role="status">
+          <span className={online ? "dot" : "dot off"} />
+          {online ? "Online" : "Offline · salvando neste aparelho"}
+        </div>
+      </header>
+      <main className="page">
+        {route === "balcao" && <Balcao />}
+        {route === "estoque" && <Estoque />}
+        {route === "contar" && <Contar />}
+      </main>
+    </div>
+  );
+}
+</file>
+
+<file path="src/main.tsx">
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { App } from "./App";
+import "./styles.css";
+
+createRoot(document.getElementById("root") as HTMLElement).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);
+</file>
+
+<file path="src/store.ts">
+import { useSyncExternalStore } from "react";
+import { seedParts } from "./domain/seed";
+import { applyCount, completeSale } from "./domain/stock";
+import type { Movement, Part, PaymentMethod, Sale } from "./domain/types";
+
+export interface AppState {
+  parts: Part[];
+  cart: Record<string, number>;
+  sales: Sale[];
+  movements: Movement[];
+}
+
+const KEY = "autopecas:v1";
+
+function initial(): AppState {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return JSON.parse(raw) as AppState;
+  } catch {
+    /* armazenamento indisponível: começa do zero */
+  }
+  return { parts: seedParts, cart: {}, sales: [], movements: [] };
+}
+
+let state: AppState = initial();
+const listeners = new Set<() => void>();
+
+function commit(next: AppState) {
+  state = next;
+  try {
+    localStorage.setItem(KEY, JSON.stringify(state));
+  } catch {
+    /* sem espaço ou bloqueado: segue só em memória */
+  }
+  listeners.forEach((l) => l());
+}
+
+export const getState = () => state;
+export const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+export const useAppState = () => useSyncExternalStore(subscribe, getState);
+
+export const actions = {
+  addToCart(partId: string) {
+    const part = state.parts.find((p) => p.id === partId);
+    if (!part) return;
+    const inCart = state.cart[partId] ?? 0;
+    if (inCart >= part.stock) return; // não deixa vender mais do que existe
+    commit({ ...state, cart: { ...state.cart, [partId]: inCart + 1 } });
+  },
+  decFromCart(partId: string) {
+    const qty = (state.cart[partId] ?? 0) - 1;
+    const cart = { ...state.cart };
+    if (qty <= 0) delete cart[partId];
+    else cart[partId] = qty;
+    commit({ ...state, cart });
+  },
+  clearCart() {
+    commit({ ...state, cart: {} });
+  },
+  /** Devolve a venda, ou lança InsufficientStockError sem mudar nada. */
+  finalizeSale(payment: PaymentMethod): Sale {
+    const r = completeSale(state.parts, state.cart, payment);
+    commit({
+      parts: r.parts,
+      cart: {},
+      sales: [r.sale, ...state.sales],
+      movements: [...r.movements, ...state.movements],
+    });
+    return r.sale;
+  },
+  recordCount(partId: string, counted: number) {
+    const r = applyCount(state.parts, partId, counted);
+    commit({ ...state, parts: r.parts, movements: r.movement ? [r.movement, ...state.movements] : state.movements });
+  },
+  resetDemo() {
+    commit({ parts: seedParts, cart: {}, sales: [], movements: [] });
+  },
+};
+</file>
+
+<file path="src/styles.css">
+/* Paleta A: Oficina Moderna */
+:root {
+  --primary: #1f2933;
+  --accent: #ff6a13;
+  --on-accent: #1f2933;
+  --bg: #f5f6f7;
+  --surface: #ffffff;
+  --text: #111827;
+  --text-2: #5b6770;
+  --border: #d9dee2;
+  --ok-bg: #e3f4ea;
+  --ok-fg: #14663a;
+  --low-bg: #fcf1d8;
+  --low-fg: #7a4f00;
+  --out-bg: #fbe4e4;
+  --out-fg: #a12a2a;
+  --header-fg: #c9d1d8;
+  --radius: 12px;
+  --font: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --primary: #0d1115;
+    --accent: #ff7a2e;
+    --bg: #12171c;
+    --surface: #1b222a;
+    --text: #e8ecef;
+    --text-2: #9aa7b1;
+    --border: #2d3742;
+    --ok-bg: #16372a;
+    --ok-fg: #7be0a6;
+    --low-bg: #3b2f12;
+    --low-fg: #f0c25e;
+    --out-bg: #402020;
+    --out-fg: #ff9b9b;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 15px;
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.mono { font-family: var(--mono); }
+.muted { color: var(--text-2); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Shell */
+.app { min-height: 100%; display: flex; flex-direction: column; }
+.topbar {
+  background: var(--primary); color: #fff;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; padding: 10px 24px;
+}
+.brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 18px; }
+.brand-mark { width: 40px; height: 40px; border-radius: 8px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; }
+.nav { display: flex; gap: 8px; flex: 1 1 auto; }
+.nav a {
+  display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: 8px;
+  color: var(--header-fg); font-weight: 500; text-decoration: none;
+}
+.nav a:hover { background: rgba(255,255,255,.08); color: #fff; }
+.nav a[aria-current="page"] { background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.status { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: rgba(255,255,255,.1); font-size: 13px; font-weight: 500; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: #3dd68c; }
+.dot.off { background: #ff9b9b; }
+.page { padding: 24px; display: flex; flex-direction: column; gap: 16px; flex: 1; }
+
+/* Controls */
+.search { position: relative; display: flex; align-items: center; }
+.search svg { position: absolute; left: 16px; color: var(--primary); pointer-events: none; }
+@media (prefers-color-scheme: dark) { .search svg { color: var(--text); } }
+.search input {
+  width: 100%; height: 56px; padding: 0 56px 0 48px; font-size: 18px; font-weight: 500;
+  background: var(--surface); border: 2px solid var(--accent); border-radius: var(--radius);
+}
+.kbd { padding: 2px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); font-family: var(--mono); font-size: 13px; color: var(--text-2); }
+.search .kbd { position: absolute; right: 16px; }
+.chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.chip { height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font-weight: 500; }
+.chip[aria-pressed="true"] { background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 16px;
+  border-radius: 8px; border: 1px solid var(--text); background: var(--surface); font-weight: 600;
+}
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+.btn-primary { height: 56px; width: 100%; border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-size: 17px; font-weight: 700; padding: 0 20px; }
+.btn-dashed { border-style: dashed; border-color: var(--text-2); }
+
+/* Badges */
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.badge.ok { background: var(--ok-bg); color: var(--ok-fg); }
+.badge.low { background: var(--low-bg); color: var(--low-fg); }
+.badge.out { background: var(--out-bg); color: var(--out-fg); }
+
+/* Balcão layout */
+.balcao { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; align-items: start; }
+.stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.table-wrap { overflow-x: auto; position: relative; }
+.only-mobile { display: none; }
+.rcards { list-style: none; margin: 0; padding: 0; flex-direction: column; gap: 12px; }
+.rcard { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.rcard-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.rcard-mid { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rcard .btn { width: 100%; height: 48px; }
+.rcard .btn.add { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 700; }
+table.t { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 640px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: clip; }
+.t th, .t td { padding: 12px 16px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+.t thead th { font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .4px; }
+.t tbody tr:last-child > * { border-bottom: 0; }
+.t .num { text-align: right; font-variant-numeric: tabular-nums; }
+.t th[scope="row"] { font-weight: 400; }
+.part-name { font-weight: 600; font-size: 15px; }
+.part-meta { margin-top: 2px; font-size: 13px; color: var(--text-2); }
+.equiv { margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--ok-fg); }
+.price { font-weight: 600; font-size: 15px; }
+.empty { padding: 40px 16px; text-align: center; color: var(--text-2); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); }
+
+.cart { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); display: flex; flex-direction: column; position: sticky; top: 16px; }
+.cart-head { display: flex; justify-content: space-between; align-items: baseline; padding: 16px 20px; border-bottom: 1px solid var(--border); }
+.cart-head h2 { margin: 0; font-size: 18px; }
+.line { display: flex; flex-direction: column; gap: 8px; padding: 12px 20px; border-bottom: 1px solid var(--border); }
+.line-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.qty { display: flex; align-items: center; }
+.qty button { width: 44px; height: 44px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); font-size: 20px; font-weight: 600; }
+.qty span { width: 32px; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.suggest { padding: 16px 20px; border-bottom: 1px solid var(--border); background: var(--bg); display: flex; flex-direction: column; gap: 8px; }
+.suggest h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .4px; }
+.cart-foot { padding: 16px 20px; display: flex; flex-direction: column; gap: 16px; }
+.total { display: flex; justify-content: space-between; align-items: baseline; }
+.total strong { font-size: 30px; font-variant-numeric: tabular-nums; }
+.pay { display: flex; gap: 8px; }
+.pay button { flex: 1; height: 44px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); font-weight: 600; }
+.pay button[aria-pressed="true"] { background: var(--primary); color: #fff; border-color: var(--primary); }
+.btn-primary .kbd { margin-left: auto; background: rgba(31,41,51,.14); border: 0; color: inherit; }
+.toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 88px; background: var(--primary); color: #fff; padding: 12px 20px; border-radius: 10px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.25); z-index: 10; }
+.toast.error { background: var(--out-fg); color: #fff; }
+
+/* Estoque / contagem */
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 20px; display: flex; flex-direction: column; gap: 4px; }
+.card .label { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.card .value { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.count-box { max-width: 460px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
+.stepper { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.stepper button { width: 64px; height: 64px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface); font-size: 30px; font-weight: 600; }
+.stepper button.plus { background: var(--primary); color: #fff; border-color: var(--primary); }
+.stepper output { flex: 1; text-align: center; font-size: 48px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.notice { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 10px; font-weight: 600; font-size: 14px; }
+
+/* Celular: menu vira barra inferior, tudo em coluna */
+@media (max-width: 900px) {
+  .balcao { grid-template-columns: minmax(0, 1fr); }
+  .only-desktop { display: none; }
+  .rcards.only-mobile { display: flex; }
+  .cart { position: static; }
+  .topbar { padding: 10px 16px; }
+  .page { padding: 16px; padding-bottom: 96px; }
+  .status { display: none; }
+  .nav {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; gap: 0;
+    background: var(--surface); border-top: 1px solid var(--border);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .nav a { flex: 1; flex-direction: column; justify-content: center; gap: 4px; height: 68px; border-radius: 0; font-size: 12px; color: var(--text-2); }
+  .nav a:hover { background: transparent; color: var(--text); }
+  .nav a[aria-current="page"] { background: transparent; color: var(--text); box-shadow: inset 0 3px 0 var(--accent); }
+  .toast { bottom: 96px; }
+}
+</file>
+
+<file path="src/ui.tsx">
+import type { ReactNode } from "react";
+import type { Part } from "./domain/types";
+import { stockLevel } from "./domain/stock";
+
+const stroke = {
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 2,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  "aria-hidden": true,
+} as const;
+
+export const Icon = {
+  Search: ({ size = 22 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke}><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+  ),
+  Cart: ({ size = 24 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke}><circle cx="9" cy="20" r="1.5" /><circle cx="18" cy="20" r="1.5" /><path d="M3 4h2.5l2.2 11h10.6l2-8H6.5" /></svg>
+  ),
+  Box: ({ size = 24 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke}><path d="M4 8l8-4 8 4v9l-8 4-8-4z" /><path d="M4 8l8 4 8-4M12 12v9" /></svg>
+  ),
+  Scan: ({ size = 24 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke}><path d="M4 7V5a1 1 0 011-1h2M17 4h2a1 1 0 011 1v2M20 17v2a1 1 0 01-1 1h-2M7 20H5a1 1 0 01-1-1v-2M8 12h8" /></svg>
+  ),
+  Nut: ({ size = 24 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke} strokeWidth={2}><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z" /><circle cx="12" cy="12" r="3" /></svg>
+  ),
+  Plus: ({ size = 16 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke} strokeWidth={2.5}><path d="M12 5v14M5 12h14" /></svg>
+  ),
+  Check: ({ size = 16 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke} strokeWidth={2.2}><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.7 2.7L16 9.5" /></svg>
+  ),
+  Alert: ({ size = 16 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke} strokeWidth={2.2}><path d="M12 4l9 16H3z" /><path d="M12 10v4M12 17.5v.01" /></svg>
+  ),
+  Cross: ({ size = 16 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke} strokeWidth={2.2}><circle cx="12" cy="12" r="9" /><path d="M9 9l6 6M15 9l-6 6" /></svg>
+  ),
+};
+
+/** Estado do saldo: sempre ícone + texto, nunca só cor. */
+export function StockBadge({ part }: { part: Pick<Part, "stock" | "minStock"> }): ReactNode {
+  const level = stockLevel(part);
+  if (level === "out") return <span className="badge out"><Icon.Cross />Em falta</span>;
+  if (level === "low") return <span className="badge low"><Icon.Alert />Baixo · {part.stock} un.</span>;
+  return <span className="badge ok"><Icon.Check />{part.stock} un.</span>;
+}
+</file>
+
+<file path=".gitignore">
+node_modules
+dist
+*.local
+.DS_Store
+</file>
+
+<file path="index.html">
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1F2933" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <title>[NOME DO APP]</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+</file>
+
+<file path="package.json">
+{
+  "name": "autopecas-app",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
+  }
+}
+</file>
+
+<file path="README.md">
+# [NOME DO APP]: estoque e balcão para lojas de auto peças
+
+App web instalável (PWA) para celular e PC, só para uso da loja. TypeScript, React e Vite.
+Paleta A (Oficina Moderna), com modo escuro automático.
+
+## Como rodar
+
+```bash
+npm install
+npm run dev      # desenvolvimento em http://localhost:5173
+npm test         # testes da busca, do estoque e da venda casada
+npm run build    # confere os tipos e gera a pasta dist/ (inclui o modo offline)
+npm run preview  # serve o build de produção
+```
+
+## O que já funciona
+
+- **Balcão:** busca única por nome, marca, veículo, ano, código interno, OEM e código de barras.
+  Tolera erro de digitação ("patilha gol 2010") e acento. Carrinho, formas de pagamento, baixa de estoque
+  ao finalizar (tudo ou nada) e sugestão de venda casada. Atalhos: `/` busca, `F4` finaliza,
+  leitor USB de código de barras adiciona o item com Enter quando só há um resultado.
+- **Estoque:** painel de saldos (em falta, abaixo do mínimo, valor em estoque), filtro e margem por peça.
+- **Contar:** inventário por código de barras ou nome, com diferença destacada e ajuste registrado.
+- **Celular:** menu inferior, resultados em cartões, botões de 44 px ou mais.
+- **Offline:** o app abre sem internet e guarda os dados no aparelho.
+
+## Estrutura
+
+```
+src/domain/   regras puras e testadas: busca, estoque, venda, venda casada, dados de exemplo
+src/store.ts  estado do app, gravado em localStorage
+src/screens/  Balcão, Estoque, Contar
+src/styles.css  tokens da Paleta A
+```
+
+## Limitações desta primeira versão
+
+- Os dados são **de exemplo** (`src/domain/seed.ts`). Códigos, marcas e compatibilidade por veículo
+  são ilustrativos e não servem como catálogo real.
+- Os dados ficam só no aparelho. Não há servidor, login, perfis (vendedor, estoquista, dono) nem
+  sincronização entre celular e PC. Isso é o próximo grande passo.
+- A leitura de código de barras pela câmera ainda não existe; funciona com leitor USB ou digitação.
+- Não emite nota fiscal nem importa XML de NF-e.
+- Cadastro, edição e exclusão de peças ainda não têm tela.
+
+## Próximos passos sugeridos
+
+1. Servidor Node.js + PostgreSQL, com login e perfis de acesso.
+2. Sincronização com fila offline e resolução de conflito de saldo.
+3. Cadastro de peças e entrada de mercadoria (com importação de XML da NF-e).
+4. Leitura de código de barras pela câmera.
+5. Painel do dono e sugestão de compra.
+</file>
+
+<file path="tsconfig.json">
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "types": ["vite/client"]
+  },
+  "include": ["src", "vite.config.ts"]
+}
+</file>
+
+<file path="vite.config.ts">
+import { defineConfig } from "vitest/config";
+import react from "@vitejs/plugin-react";
+import { VitePWA } from "vite-plugin-pwa";
+
+export default defineConfig({
+  plugins: [
+    react(),
+    VitePWA({
+      registerType: "autoUpdate",
+      includeAssets: ["icon.svg"],
+      manifest: {
+        name: "[NOME DO APP]",
+        short_name: "Estoque",
+        description: "Estoque e balcão para lojas de auto peças",
+        lang: "pt-BR",
+        theme_color: "#1F2933",
+        background_color: "#F5F6F7",
+        display: "standalone",
+        start_url: "/",
+        icons: [
+          { src: "icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any maskable" },
+        ],
+      },
+      workbox: { globPatterns: ["**/*.{js,css,html,svg,woff2}"] },
+    }),
+  ],
+  test: { environment: "node", include: ["src/**/*.test.ts"] },
+});
+</file>
+
+</files>
