@@ -193,7 +193,7 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 20px; }
 .panel header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .panel h2 { margin: 0; font-size: 16px; }
-.line { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.item-linha { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
 .pill { background: var(--accent); color: var(--on-accent); font-weight: 700; text-decoration: none; padding: 10px 16px; border-radius: 999px; }
 .split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 16px; }
 .bars { display: flex; gap: 8px; height: 140px; }
@@ -248,3 +248,26 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); 
   .c-preco { grid-column: 2 / 4; grid-row: 2; text-align: right; }
   .c-local { grid-column: 1 / 4; grid-row: 3; }
 }
+
+/* Confirmação de venda */
+.venda { width: min(440px, calc(100% - 24px)); border: 1px solid var(--border); border-radius: 16px; padding: 20px; background: var(--surface); color: var(--text); }
+.venda::backdrop { background: rgba(8,12,24,.6); }
+.venda h2 { margin: 0 0 8px; font-size: 18px; }
+.venda small { display: block; color: var(--text-2); font-size: 13px; }
+.venda-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.venda .alerta { color: var(--out-fg); font-weight: 700; }
+.campo { display: flex; align-items: center; gap: 6px; }
+.campo input { width: 100px; height: 44px; padding: 0 10px; text-align: right; font-size: 17px; font-weight: 700; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; }
+.resumo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 16px; }
+.resumo div { background: var(--bg); border-radius: 10px; padding: 10px 12px; }
+.resumo b { font-size: 22px; }
+.resumo .lucro b { color: var(--ok-fg); }
+.resumo .prejuizo b { color: var(--out-fg); }
+.acoes { display: flex; justify-content: flex-end; gap: 8px; }
+.pill { border: 0; }
+.pill:disabled { opacity: .45; }
+
+/* Linhas das peças */
+.rcard { border: 1px solid var(--border); border-left: 4px solid var(--accent); }
+.t th, .t td { border-bottom: 1px solid var(--border); }
+.peca:nth-child(odd):not(.head) { background: color-mix(in srgb, var(--primary) 4%, transparent); }

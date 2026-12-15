@@ -74,7 +74,7 @@ export function Painel() {
         </header>
         {buy.length === 0 && <p className="muted">Nada para repor.</p>}
         {buy.map((p) => (
-          <div className="line" key={p.id}>
+          <div className="item-linha" key={p.id}>
             <div>
               <strong>{p.name}</strong>
               <div className="muted">{p.brand} · restam {p.stock} (mín. {p.minStock})</div>
@@ -101,7 +101,7 @@ export function Painel() {
           <header><h2>Mais vendidas (30 dias)</h2></header>
           {top.length === 0 && <p className="muted">Ainda sem vendas.</p>}
           {top.map(([id, qty]) => (
-            <div className="line" key={id}>
+            <div className="item-linha" key={id}>
               <span>{parts.find((p) => p.id === id)?.name ?? "Peça excluída"}</span>
               <strong>{qty} un.</strong>
             </div>

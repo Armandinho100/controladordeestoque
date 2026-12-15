@@ -35,6 +35,7 @@ export function completeSale(
   cart: Record<string, number>,
   payment: PaymentMethod,
   now: Date = new Date(),
+  prices: Record<string, number> = {},
 ): SaleResult {
   const entries = Object.entries(cart).filter(([, qty]) => qty > 0);
   if (entries.length === 0) throw new Error("Venda sem itens");
@@ -45,7 +46,7 @@ export function completeSale(
     const part = byId.get(partId);
     if (!part) throw new Error(`Peça não encontrada: ${partId}`);
     if (part.stock < qty) throw new InsufficientStockError(partId, qty, part.stock);
-    lines.push({ partId, qty, unitPrice: part.price, unitCost: part.cost });
+    lines.push({ partId, qty, unitPrice: prices[partId] ?? part.price, unitCost: part.cost });
   }
 
   const saleId = uid("v");

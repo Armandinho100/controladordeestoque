@@ -5,6 +5,7 @@ import { brl, InsufficientStockError } from "../domain/stock";
 import type { Part, PaymentMethod } from "../domain/types";
 import { actions, useAppState } from "../store";
 import { Icon, StockBadge } from "../ui";
+import { ConfirmarVenda } from "./ConfirmarVenda";
 
 const PAYMENTS: { id: PaymentMethod; label: string }[] = [
   { id: "dinheiro", label: "Dinheiro" },
@@ -27,6 +28,7 @@ export function Balcao() {
   const [payment, setPayment] = useState<PaymentMethod>("pix");
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [confirming, setConfirming] = useState(false);
 
   const hits = useMemo(() => searchParts(parts, query, { onlyInStock: onlyStock }), [parts, query, onlyStock]);
   const lines = useMemo(
@@ -60,9 +62,12 @@ export function Balcao() {
   };
 
   const finalize = () => {
-    if (lines.length === 0) return;
+    if (lines.length > 0) setConfirming(true);
+  };
+  const confirmSale = (prices: Record<string, number>) => {
+    setConfirming(false);
     try {
-      const sale = actions.finalizeSale(payment);
+      const sale = actions.finalizeSale(payment, prices);
       setToast({ text: `Venda de ${brl(sale.total)} concluída. Estoque atualizado.` });
     } catch (e) {
       setToast({ text: e instanceof InsufficientStockError ? e.message : "Não foi possível concluir a venda.", error: true });
@@ -278,6 +283,15 @@ export function Balcao() {
           )}
         </div>
       </aside>
+
+      {confirming && lines.length > 0 && (
+        <ConfirmarVenda
+          lines={lines}
+          payment={PAYMENTS.find((p) => p.id === payment)?.label ?? payment}
+          onConfirm={confirmSale}
+          onClose={() => setConfirming(false)}
+        />
+      )}
 
       {toast && (
         <div className={toast.error ? "toast error" : "toast"} role="status">

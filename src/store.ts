@@ -99,8 +99,8 @@ export const actions = {
   clearCart() {
     commit({ ...state, cart: {} });
   },
-  finalizeSale(payment: PaymentMethod): Sale {
-    const r = completeSale(state.parts, state.cart, payment);
+  finalizeSale(payment: PaymentMethod, prices?: Record<string, number>): Sale {
+    const r = completeSale(state.parts, state.cart, payment, new Date(), prices);
     commit({
       parts: r.parts,
       cart: {},
