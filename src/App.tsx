@@ -3,6 +3,7 @@ import { Balcao } from "./screens/Balcao";
 import { Contar } from "./screens/Contar";
 import { Estoque } from "./screens/Estoque";
 import { supabase, supabaseEnabled } from "./supabase";
+import { pullFromCloud } from "./store";
 import { Icon } from "./ui";
 
 const ROUTES = [
@@ -49,7 +50,8 @@ function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
         password,
       });
       if (authError) {
-        setError("E-mail ou senha inválidos.");
+        console.error(authError);
+        setError(authError.message);
       } else {
         onSuccess();
       }
@@ -188,6 +190,25 @@ export function App() {
       listener.subscription.unsubscribe();
     };
   }, []);
+
+  // Busca os dados da nuvem ao entrar, ao voltar para o app e a cada 10 segundos
+  useEffect(() => {
+    if (!supabaseEnabled || !authenticated) return;
+    const sync = () => {
+      if (document.visibilityState === "visible" && navigator.onLine) void pullFromCloud();
+    };
+    sync();
+    const timer = window.setInterval(sync, 10000);
+    window.addEventListener("focus", sync);
+    window.addEventListener("online", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", sync);
+      window.removeEventListener("online", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [authenticated]);
 
   async function handleLogout() {
     if (!supabase) return;
