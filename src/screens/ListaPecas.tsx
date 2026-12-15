@@ -12,7 +12,7 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
   const close = (el: HTMLElement) => el.closest("details")?.removeAttribute("open");
 
   return (
-    <div className={`pecas ${renderAction ? "balcao" : ""}`} role="table" aria-label="Lista de peças">
+    <div className={`pecas ${renderAction ? "modo-venda" : ""}`} role="table" aria-label="Lista de peças">
       <div className="peca head" role="row">
         <span>Peça</span><span>Local</span><span>Quantidade</span><span>Preço</span><span />
       </div>
