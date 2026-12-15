@@ -95,15 +95,13 @@ export function Balcao() {
 
   return (
     <div className="balcao">
-      <section className="stack" aria-label="Busca de peças">
-        <div className="stack" style={{ gap: 8 }}>
-          <label htmlFor="q" className="muted" style={{ fontSize: 13, fontWeight: 600 }}>
-            Buscar peça, moto, código OEM ou código de barras
-          </label>
+      <section className="stack busca-card" aria-label="Busca de peças">
+        <div className="busca-top">
           <div className="search">
             <Icon.Search />
             <input
               id="q"
+              aria-label="Buscar peça, moto, código OEM ou código de barras"
               ref={inputRef}
               type="search"
               autoFocus

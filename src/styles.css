@@ -213,7 +213,7 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); 
 
 /* Lista de peças */
 .pecas { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
-.peca { display: grid; grid-template-columns: minmax(0, 3fr) 1fr 2fr 1.2fr 44px; align-items: center; gap: 12px;
+.peca { display: grid; grid-template-columns: minmax(0, 1fr) 110px 90px 120px 48px; align-items: center; gap: 12px;
   padding: 14px 16px; border-top: 1px solid var(--border); border-left: 4px solid var(--ok-fg); }
 .peca.low { border-left-color: var(--low-fg); }
 .peca.out { border-left-color: var(--out-fg); }
@@ -294,7 +294,7 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); 
 .peca.out .c-qtd b { color: var(--out-fg); }
 .c-qtd b { font-size: 20px; font-variant-numeric: tabular-nums; }
 .c-acao .btn { width: 100%; min-height: 40px; }
-.pecas.modo-venda .peca { grid-template-columns: minmax(0, 3fr) 1fr 1fr 1.2fr 180px; }
+.pecas.modo-venda .peca { grid-template-columns: minmax(0, 1fr) 110px 90px 120px 150px; }
 @media (min-width: 701px) {
   .peca > * + * { border-left: 1px solid var(--border); padding-left: 14px; }
   .peca.head > * + * { border-left-color: rgba(255,255,255,.18); }
@@ -307,4 +307,20 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); 
   .pecas.modo-venda .c-local { grid-column: 1; grid-row: 2; }
   .pecas.modo-venda .c-qtd { grid-column: 2; grid-row: 2; justify-content: flex-end; }
   .pecas.modo-venda .c-acao { grid-column: 1 / 3; grid-row: 3; }
+}
+
+/* Busca e tabela em um só cartão */
+.busca-card { gap: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden;
+  box-shadow: 0 1px 2px rgba(16,24,40,.06), 0 6px 20px -12px rgba(16,24,40,.18); }
+.busca-top { padding: 16px 16px 10px; }
+.busca-card .chips { padding: 0 16px 14px; }
+.busca-card .pecas { border: 0; border-radius: 0; }
+.busca-card .empty { margin: 0 16px 16px; }
+.cart { position: sticky; top: 84px; }
+.c-acao .btn { min-height: 38px; padding: 0 10px; font-size: 14px; }
+@media (min-width: 701px) {
+  .peca > :nth-child(3) { display: flex; justify-content: center; }
+  .peca > :nth-child(4) { text-align: right; padding-right: 14px; }
+  .peca.head > :nth-child(3) { text-align: center; }
+  .peca.head > :nth-child(4) { text-align: right; padding-right: 14px; }
 }
