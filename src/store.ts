@@ -1,4 +1,4 @@
-﻿import { useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { seedParts } from "./domain/seed";
 import { applyCount, completeSale } from "./domain/stock";
 import type { Movement, Part, PaymentMethod, Sale } from "./domain/types";
@@ -245,6 +245,7 @@ export async function pullFromCloud(): Promise<boolean> {
     const cloudSales = (salesRes.data as SaleRow[] | null)?.map(fromSaleRow) ?? [];
     const cloudMovements = (movRes.data as MovementRow[] | null)?.map(fromMovementRow) ?? [];
 
+    // Se a nuvem já tem dados, ela vira a fonte principal e atualiza o aparelho
     if (cloudParts.length > 0 || cloudSales.length > 0 || cloudMovements.length > 0) {
       commit({
         parts: cloudParts,
@@ -255,6 +256,7 @@ export async function pullFromCloud(): Promise<boolean> {
       return true;
     }
 
+    // Se a nuvem estiver vazia mas o aparelho já tiver dados locais, envia para o Supabase
     if (state.parts.length > 0) {
       await syncUpsertParts(state.parts);
     }
@@ -270,22 +272,8 @@ export async function pullFromCloud(): Promise<boolean> {
   }
 }
 
-if (typeof window !== "undefined" && supabaseEnabled && supabase) {
-  supabase.auth.onAuthStateChange((_event, session) => {
-    if (session) {
-      void pullFromCloud();
-    }
-  });
-
-  window.addEventListener("focus", () => {
-    void pullFromCloud();
-  });
-
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") {
-      void pullFromCloud();
-    }
-  });
+if (typeof window !== "undefined" && supabaseEnabled) {
+  void pullFromCloud();
 }
 
 export const getState = () => state;
