@@ -60,6 +60,7 @@ src/
   main.tsx
   store.ts
   styles.css
+  supabase.ts
   ui.tsx
 .gitignore
 index.html
@@ -687,34 +688,6 @@ dist
 .DS_Store
 </file>
 
-<file path="package.json">
-{
-  "name": "autopecas-app",
-  "private": true,
-  "version": "0.1.0",
-  "type": "module",
-  "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "test": "vitest run",
-    "preview": "vite preview"
-  },
-  "dependencies": {
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
-  },
-  "devDependencies": {
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.2",
-    "vite-plugin-pwa": "^2.0.0",
-    "vitest": "^5.1.2"
-  }
-}
-</file>
-
 <file path="README.md">
 # [NOME DO APP]: estoque e balcão para lojas de auto peças
 
@@ -976,79 +949,6 @@ export function findInStockEquivalent(part: Part, all: Part[]): Part | undefined
 }
 </file>
 
-<file path="src/App.tsx">
-import { useEffect, useState } from "react";
-import { Balcao } from "./screens/Balcao";
-import { Contar } from "./screens/Contar";
-import { Estoque } from "./screens/Estoque";
-import { Icon } from "./ui";
-
-const ROUTES = [
-  { id: "balcao", label: "Balcão", icon: <Icon.Cart /> },
-  { id: "estoque", label: "Estoque", icon: <Icon.Box /> },
-  { id: "contar", label: "Contar", icon: <Icon.Scan /> },
-] as const;
-type RouteId = (typeof ROUTES)[number]["id"];
-
-const fromHash = (): RouteId => {
-  const h = window.location.hash.replace("#/", "");
-  return ROUTES.some((r) => r.id === h) ? (h as RouteId) : "balcao";
-};
-
-function useOnline() {
-  const [online, setOnline] = useState(navigator.onLine);
-  useEffect(() => {
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
-    window.addEventListener("online", on);
-    window.addEventListener("offline", off);
-    return () => {
-      window.removeEventListener("online", on);
-      window.removeEventListener("offline", off);
-    };
-  }, []);
-  return online;
-}
-
-export function App() {
-  const [route, setRoute] = useState<RouteId>(fromHash);
-  const online = useOnline();
-  useEffect(() => {
-    const onHash = () => setRoute(fromHash());
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, []);
-
-  return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-mark"><Icon.Nut size={24} /></div>
-          Ryan motos
-        </div>
-        <nav className="nav" aria-label="Principal">
-          {ROUTES.map((r) => (
-            <a key={r.id} href={`#/${r.id}`} aria-current={route === r.id ? "page" : undefined}>
-              {r.icon}
-              {r.label}
-            </a>
-          ))}
-        </nav>
-        <div className="status" role="status">
-          <span className={online ? "dot" : "dot off"} />
-          {online ? "Online" : "Offline · salvando neste aparelho"}
-        </div>
-      </header>
-      <main className="page">
-        {route === "balcao" && <Balcao />}
-        {route === "estoque" && <Estoque />}
-        {route === "contar" && <Contar />}
-      </main>
-    </div>
-  );
-}
-</file>
-
 <file path="src/styles.css">
 /* Paleta A: Oficina Moderna */
 :root {
@@ -1239,6 +1139,24 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 
 }
 </file>
 
+<file path="src/supabase.ts">
+import { createClient } from "@supabase/supabase-js";
+
+const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+
+export const supabaseEnabled = Boolean(url && anonKey);
+
+export const supabase = supabaseEnabled
+  ? createClient(url!, anonKey!, {
+      auth: {
+        persistSession: true,
+        autoRefreshToken: true,
+      },
+    })
+  : null;
+</file>
+
 <file path="index.html">
 <!doctype html>
 <html lang="pt-BR">
@@ -1254,6 +1172,35 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
+</file>
+
+<file path="package.json">
+{
+  "name": "autopecas-app",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
+  }
+}
 </file>
 
 <file path="vite.config.ts">
@@ -1579,8 +1526,271 @@ export function Balcao() {
 }
 </file>
 
+<file path="src/App.tsx">
+import { FormEvent, useEffect, useState } from "react";
+import { Balcao } from "./screens/Balcao";
+import { Contar } from "./screens/Contar";
+import { Estoque } from "./screens/Estoque";
+import { supabase, supabaseEnabled } from "./supabase";
+import { Icon } from "./ui";
+
+const ROUTES = [
+  { id: "balcao", label: "Balcão", icon: <Icon.Cart /> },
+  { id: "estoque", label: "Estoque", icon: <Icon.Box /> },
+  { id: "contar", label: "Contar", icon: <Icon.Scan /> },
+] as const;
+type RouteId = (typeof ROUTES)[number]["id"];
+
+const fromHash = (): RouteId => {
+  const h = window.location.hash.replace("#/", "");
+  return ROUTES.some((r) => r.id === h) ? (h as RouteId) : "balcao";
+};
+
+function useOnline() {
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+    };
+  }, []);
+  return online;
+}
+
+function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
+  const [email, setEmail] = useState("armandofurtado3@gmail.com");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (!supabase) return;
+    setError(null);
+    setLoading(true);
+    try {
+      const { error: authError } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+      if (authError) {
+        setError("E-mail ou senha inválidos.");
+      } else {
+        onSuccess();
+      }
+    } catch {
+      setError("Não foi possível conectar ao servidor de login.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark"><Icon.Nut size={24} /></div>
+          Ryan motos
+        </div>
+      </header>
+      <main className="page" style={{ display: "grid", placeItems: "center", minHeight: "75vh" }}>
+        <form
+          onSubmit={handleSubmit}
+          style={{
+            width: "100%",
+            maxWidth: 380,
+            padding: 24,
+            borderRadius: 12,
+            border: "1px solid rgba(255,255,255,0.12)",
+            background: "rgba(255,255,255,0.03)",
+            display: "grid",
+            gap: 14,
+          }}
+        >
+          <div style={{ display: "grid", gap: 4 }}>
+            <h1 style={{ margin: 0, fontSize: "1.25rem" }}>Entrar no sistema</h1>
+            <p style={{ margin: 0, opacity: 0.75, fontSize: "0.9rem" }}>
+              Acesse com sua conta para sincronizar o estoque na nuvem.
+            </p>
+          </div>
+
+          <label style={{ display: "grid", gap: 6, fontSize: "0.9rem" }}>
+            E-mail
+            <input
+              type="email"
+              required
+              autoComplete="username"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              style={{
+                padding: "10px 12px",
+                borderRadius: 8,
+                border: "1px solid rgba(255,255,255,0.18)",
+                background: "rgba(0,0,0,0.25)",
+                color: "inherit",
+              }}
+            />
+          </label>
+
+          <label style={{ display: "grid", gap: 6, fontSize: "0.9rem" }}>
+            Senha
+            <input
+              type="password"
+              required
+              autoComplete="current-password"
+              placeholder="Digite sua senha"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              style={{
+                padding: "10px 12px",
+                borderRadius: 8,
+                border: "1px solid rgba(255,255,255,0.18)",
+                background: "rgba(0,0,0,0.25)",
+                color: "inherit",
+              }}
+            />
+          </label>
+
+          {error && (
+            <div style={{ color: "#ff6b6b", fontSize: "0.88rem" }} role="alert">
+              {error}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            style={{
+              padding: "11px 14px",
+              borderRadius: 8,
+              border: 0,
+              fontWeight: 600,
+              cursor: loading ? "wait" : "pointer",
+            }}
+          >
+            {loading ? "Entrando..." : "Entrar"}
+          </button>
+        </form>
+      </main>
+    </div>
+  );
+}
+
+export function App() {
+  const [route, setRoute] = useState<RouteId>(fromHash);
+  const online = useOnline();
+  const [authChecked, setAuthChecked] = useState(!supabaseEnabled);
+  const [authenticated, setAuthenticated] = useState(!supabaseEnabled);
+
+  useEffect(() => {
+    const onHash = () => setRoute(fromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  useEffect(() => {
+    if (!supabaseEnabled || !supabase) {
+      setAuthenticated(true);
+      setAuthChecked(true);
+      return;
+    }
+
+    let active = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      setAuthenticated(Boolean(data.session));
+      setAuthChecked(true);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      setAuthenticated(Boolean(session));
+      setAuthChecked(true);
+    });
+
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  async function handleLogout() {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+  }
+
+  if (!authChecked) {
+    return (
+      <div className="app">
+        <header className="topbar">
+          <div className="brand">
+            <div className="brand-mark"><Icon.Nut size={24} /></div>
+            Ryan motos
+          </div>
+        </header>
+        <main className="page">Carregando sessão...</main>
+      </div>
+    );
+  }
+
+  if (supabaseEnabled && !authenticated) {
+    return <LoginScreen onSuccess={() => setAuthenticated(true)} />;
+  }
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark"><Icon.Nut size={24} /></div>
+          Ryan motos
+        </div>
+        <nav className="nav" aria-label="Principal">
+          {ROUTES.map((r) => (
+            <a key={r.id} href={`#/${r.id}`} aria-current={route === r.id ? "page" : undefined}>
+              {r.icon}
+              {r.label}
+            </a>
+          ))}
+        </nav>
+        <div className="status" role="status">
+          <span className={online ? "dot" : "dot off"} />
+          {online ? "Online" : "Offline · salvando neste aparelho"}
+          {supabaseEnabled && (
+            <button
+              type="button"
+              onClick={handleLogout}
+              style={{
+                marginLeft: 8,
+                padding: "4px 10px",
+                borderRadius: 6,
+                border: "1px solid rgba(255,255,255,0.18)",
+                background: "transparent",
+                color: "inherit",
+                cursor: "pointer",
+                fontSize: "0.8rem",
+              }}
+            >
+              Sair
+            </button>
+          )}
+        </div>
+      </header>
+      <main className="page">
+        {route === "balcao" && <Balcao />}
+        {route === "estoque" && <Estoque />}
+        {route === "contar" && <Contar />}
+      </main>
+    </div>
+  );
+}
+</file>
+
 <file path="src/screens/Estoque.tsx">
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { searchParts } from "../domain/search";
 import { brl, marginPct, stockLevel } from "../domain/stock";
 import type { Part, PaymentMethod } from "../domain/types";
@@ -1605,6 +1815,7 @@ export function Estoque() {
   const [showSales, setShowSales] = useState(true);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Campos de cadastro rápido de nova peça
   const [name, setName] = useState("");
@@ -1778,6 +1989,32 @@ export function Estoque() {
     }
   };
 
+  const handleExportBackup = () => {
+    const payload = JSON.stringify({ parts, sales, movements }, null, 2);
+    const blob = new Blob([payload], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    const stamp = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `ryan-motos-backup-${stamp}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setFeedback("Backup JSON baixado com sucesso.");
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      actions.importBackup(text);
+      setFeedback(`Backup "${file.name}" restaurado com sucesso.`);
+    } catch (err) {
+      setFeedback(err instanceof Error ? err.message : "Falha ao importar backup.");
+    }
+  };
+
   const handleClearAll = () => {
     if (!confirm("Limpar todas as peças, vendas e movimentações para começar do zero?")) return;
     actions.clearCatalog();
@@ -1932,25 +2169,29 @@ export function Estoque() {
       ) : (
         <>
           <ul className="rcards only-mobile" aria-label="Lista de estoque">
-            {rows.map((p) => (
-              <li className="rcard" key={p.id}>
-                <div className="rcard-top">
-                  <span className="part-name">{p.name}</span>
-                  <strong style={{ fontVariantNumeric: "tabular-nums" }}>{brl(p.price)}</strong>
-                </div>
-                <div className="part-meta">
-                  <span className="mono">{p.sku}</span> · {p.brand} · Local <strong className="mono">{p.shelf}</strong>
-                </div>
-                <div className="rcard-mid">
-                  <StockBadge part={p} />
-                  <span className="muted" style={{ fontSize: 13 }}>Mín: {p.minStock} · Margem: {marginPct(p.price, p.cost).toLocaleString("pt-BR")}%</span>
-                </div>
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button className="btn" style={{ flex: 1 }} onClick={() => startEdit(p)}>Editar</button>
-                  <button className="btn" style={{ flex: 1, borderColor: "var(--out-fg)", color: "var(--out-fg)" }} onClick={() => handleDelete(p)}>Excluir</button>
-                </div>
-              </li>
-            ))}
+            {rows.map((p) => {
+              const appText = p.applications.map((a) => [a.make, a.model].filter(Boolean).join(" ").trim()).filter(Boolean).join(" · ");
+              return (
+                <li className="rcard" key={p.id}>
+                  <div className="rcard-top">
+                    <span className="part-name">{p.name}</span>
+                    <strong style={{ fontVariantNumeric: "tabular-nums" }}>{brl(p.price)}</strong>
+                  </div>
+                  <div className="part-meta">
+                    <span className="mono">{p.sku}</span> · {p.brand} · Local <strong className="mono">{p.shelf}</strong>
+                    {appText ? ` · ${appText}` : ""}
+                  </div>
+                  <div className="rcard-mid">
+                    <StockBadge part={p} />
+                    <span className="muted" style={{ fontSize: 13 }}>Mín: {p.minStock} · Margem: {marginPct(p.price, p.cost).toLocaleString("pt-BR")}%</span>
+                  </div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    <button className="btn" style={{ flex: 1 }} onClick={() => startEdit(p)}>Editar</button>
+                    <button className="btn" style={{ flex: 1, borderColor: "var(--out-fg)", color: "var(--out-fg)" }} onClick={() => handleDelete(p)}>Excluir</button>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
 
           <div className="table-wrap only-desktop">
@@ -1967,23 +2208,29 @@ export function Estoque() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((p) => (
-                  <tr key={p.id}>
-                    <th scope="row">
-                      <div className="part-name">{p.name}</div>
-                      <div className="part-meta"><span className="mono">{p.sku}</span> · {p.brand}</div>
-                    </th>
-                    <td className="mono">{p.shelf}</td>
-                    <td><StockBadge part={p} /></td>
-                    <td className="num">{p.minStock}</td>
-                    <td className="num price">{brl(p.price)}</td>
-                    <td className="num">{marginPct(p.price, p.cost).toLocaleString("pt-BR")}%</td>
-                    <td className="num" style={{ whiteSpace: "nowrap" }}>
-                      <button className="btn" style={{ height: 34, padding: "0 10px", fontSize: 13 }} onClick={() => startEdit(p)}>Editar</button>
-                      <button className="btn" style={{ height: 34, padding: "0 10px", fontSize: 13, marginLeft: 6, borderColor: "var(--out-fg)", color: "var(--out-fg)" }} onClick={() => handleDelete(p)}>Excluir</button>
-                    </td>
-                  </tr>
-                ))}
+                {rows.map((p) => {
+                  const appText = p.applications.map((a) => [a.make, a.model].filter(Boolean).join(" ").trim()).filter(Boolean).join(" · ");
+                  return (
+                    <tr key={p.id}>
+                      <th scope="row">
+                        <div className="part-name">{p.name}</div>
+                        <div className="part-meta">
+                          <span className="mono">{p.sku}</span> · {p.brand}
+                          {appText ? ` · ${appText}` : ""}
+                        </div>
+                      </th>
+                      <td className="mono">{p.shelf}</td>
+                      <td><StockBadge part={p} /></td>
+                      <td className="num">{p.minStock}</td>
+                      <td className="num price">{brl(p.price)}</td>
+                      <td className="num">{marginPct(p.price, p.cost).toLocaleString("pt-BR")}%</td>
+                      <td className="num" style={{ whiteSpace: "nowrap" }}>
+                        <button className="btn" style={{ height: 34, padding: "0 10px", fontSize: 13 }} onClick={() => startEdit(p)}>Editar</button>
+                        <button className="btn" style={{ height: 34, padding: "0 10px", fontSize: 13, marginLeft: 6, borderColor: "var(--out-fg)", color: "var(--out-fg)" }} onClick={() => handleDelete(p)}>Excluir</button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -2054,8 +2301,22 @@ export function Estoque() {
         )}
       </section>
 
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="application/json,.json"
+        style={{ display: "none" }}
+        onChange={handleImportFile}
+      />
+
       <p className="muted" style={{ fontSize: 13 }}>
         {sales.length} vendas e {movements.length} movimentações registradas neste aparelho.{" "}
+        <button className="btn" style={{ height: 36, marginLeft: 8 }} onClick={handleExportBackup}>
+          Exportar backup
+        </button>
+        <button className="btn" style={{ height: 36, marginLeft: 8 }} onClick={() => fileInputRef.current?.click()}>
+          Importar backup
+        </button>
         <button className="btn" style={{ height: 36, marginLeft: 8 }} onClick={handleClearAll}>
           Limpar catálogo
         </button>
@@ -2073,6 +2334,7 @@ import { useSyncExternalStore } from "react";
 import { seedParts } from "./domain/seed";
 import { applyCount, completeSale } from "./domain/stock";
 import type { Movement, Part, PaymentMethod, Sale } from "./domain/types";
+import { supabase, supabaseEnabled } from "./supabase";
 
 export interface AppState {
   parts: Part[];
@@ -2125,14 +2387,225 @@ function initial(): AppState {
 let state: AppState = initial();
 const listeners = new Set<() => void>();
 
-function commit(next: AppState) {
-  state = next;
+function saveLocal(next: AppState) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(state));
+    localStorage.setItem(KEY, JSON.stringify(next));
   } catch {
     /* sem espaço ou bloqueado: segue só em memória */
   }
+}
+
+function commit(next: AppState) {
+  state = next;
+  saveLocal(state);
   listeners.forEach((l) => l());
+}
+
+type PartRow = {
+  id: string;
+  sku: string;
+  name: string;
+  brand: string;
+  oem: Part["oem"] | null;
+  barcode: string | null;
+  shelf: string;
+  cost: number | string;
+  price: number | string;
+  stock: number;
+  min_stock: number;
+  applications: Part["applications"] | null;
+  equivalent_ids: Part["equivalentIds"] | null;
+};
+
+type SaleRow = {
+  id: string;
+  at: string;
+  payment: PaymentMethod;
+  lines: Sale["lines"] | null;
+  total: number | string;
+};
+
+type MovementRow = {
+  id: string;
+  at: string;
+  part_id: string;
+  delta: number;
+  reason: Movement["reason"];
+  ref: string | null;
+};
+
+function toPartRow(p: Part) {
+  return {
+    id: p.id,
+    sku: p.sku,
+    name: p.name,
+    brand: p.brand,
+    oem: p.oem ?? [],
+    barcode: p.barcode ?? null,
+    shelf: p.shelf,
+    cost: p.cost,
+    price: p.price,
+    stock: p.stock,
+    min_stock: p.minStock,
+    applications: p.applications ?? [],
+    equivalent_ids: p.equivalentIds ?? [],
+    updated_at: new Date().toISOString(),
+  };
+}
+
+function fromPartRow(r: PartRow): Part {
+  return {
+    id: r.id,
+    sku: r.sku,
+    name: r.name,
+    brand: r.brand,
+    oem: Array.isArray(r.oem) ? r.oem : [],
+    barcode: r.barcode ?? undefined,
+    shelf: r.shelf,
+    cost: Number(r.cost) || 0,
+    price: Number(r.price) || 0,
+    stock: Number(r.stock) || 0,
+    minStock: Number(r.min_stock) || 0,
+    applications: Array.isArray(r.applications) ? r.applications : [],
+    equivalentIds: Array.isArray(r.equivalent_ids) ? r.equivalent_ids : [],
+  };
+}
+
+function toSaleRow(s: Sale) {
+  return {
+    id: s.id,
+    at: s.at,
+    payment: s.payment,
+    lines: s.lines,
+    total: s.total,
+  };
+}
+
+function fromSaleRow(r: SaleRow): Sale {
+  return {
+    id: r.id,
+    at: r.at,
+    payment: r.payment,
+    lines: Array.isArray(r.lines) ? r.lines : [],
+    total: Number(r.total) || 0,
+  };
+}
+
+function toMovementRow(m: Movement) {
+  return {
+    id: m.id,
+    at: m.at,
+    part_id: m.partId,
+    delta: m.delta,
+    reason: m.reason,
+    ref: m.ref ?? null,
+  };
+}
+
+function fromMovementRow(r: MovementRow): Movement {
+  return {
+    id: r.id,
+    at: r.at,
+    partId: r.part_id,
+    delta: Number(r.delta) || 0,
+    reason: r.reason,
+    ref: r.ref ?? undefined,
+  };
+}
+
+async function syncUpsertParts(parts: Part[]) {
+  if (!supabaseEnabled || !supabase || parts.length === 0) return;
+  const { error } = await supabase.from("parts").upsert(parts.map(toPartRow), { onConflict: "id" });
+  if (error) console.error("Erro ao sincronizar peças no Supabase:", error.message);
+}
+
+async function syncDeletePart(partId: string) {
+  if (!supabaseEnabled || !supabase) return;
+  const { error } = await supabase.from("parts").delete().eq("id", partId);
+  if (error) console.error("Erro ao excluir peça no Supabase:", error.message);
+}
+
+async function syncSaleCreated(sale: Sale, movements: Movement[], parts: Part[]) {
+  if (!supabaseEnabled || !supabase) return;
+  await Promise.all([
+    supabase.from("sales").upsert(toSaleRow(sale), { onConflict: "id" }),
+    movements.length > 0 ? supabase.from("movements").upsert(movements.map(toMovementRow), { onConflict: "id" }) : Promise.resolve(),
+    parts.length > 0 ? supabase.from("parts").upsert(parts.map(toPartRow), { onConflict: "id" }) : Promise.resolve(),
+  ]);
+}
+
+async function syncSaleCanceled(saleId: string, cancelMovements: Movement[], parts: Part[]) {
+  if (!supabaseEnabled || !supabase) return;
+  await Promise.all([
+    supabase.from("sales").delete().eq("id", saleId),
+    cancelMovements.length > 0
+      ? supabase.from("movements").upsert(cancelMovements.map(toMovementRow), { onConflict: "id" })
+      : Promise.resolve(),
+    parts.length > 0 ? supabase.from("parts").upsert(parts.map(toPartRow), { onConflict: "id" }) : Promise.resolve(),
+  ]);
+}
+
+async function syncMovementAndPart(part: Part, movement?: Movement) {
+  if (!supabaseEnabled || !supabase) return;
+  await Promise.all([
+    supabase.from("parts").upsert(toPartRow(part), { onConflict: "id" }),
+    movement ? supabase.from("movements").upsert(toMovementRow(movement), { onConflict: "id" }) : Promise.resolve(),
+  ]);
+}
+
+async function syncClearAll() {
+  if (!supabaseEnabled || !supabase) return;
+  await Promise.all([
+    supabase.from("movements").delete().neq("id", ""),
+    supabase.from("sales").delete().neq("id", ""),
+    supabase.from("parts").delete().neq("id", ""),
+  ]);
+}
+
+export async function pullFromCloud(): Promise<boolean> {
+  if (!supabaseEnabled || !supabase) return false;
+  try {
+    const [partsRes, salesRes, movRes] = await Promise.all([
+      supabase.from("parts").select("*").order("name", { ascending: true }),
+      supabase.from("sales").select("*").order("at", { ascending: false }),
+      supabase.from("movements").select("*").order("at", { ascending: false }),
+    ]);
+
+    if (partsRes.error || salesRes.error || movRes.error) return false;
+
+    const cloudParts = (partsRes.data as PartRow[] | null)?.map(fromPartRow) ?? [];
+    const cloudSales = (salesRes.data as SaleRow[] | null)?.map(fromSaleRow) ?? [];
+    const cloudMovements = (movRes.data as MovementRow[] | null)?.map(fromMovementRow) ?? [];
+
+    // Se a nuvem já tem dados, ela vira a fonte principal e atualiza o aparelho
+    if (cloudParts.length > 0 || cloudSales.length > 0 || cloudMovements.length > 0) {
+      commit({
+        parts: cloudParts,
+        cart: state.cart,
+        sales: cloudSales,
+        movements: cloudMovements,
+      });
+      return true;
+    }
+
+    // Se a nuvem estiver vazia mas o aparelho já tiver dados locais, envia para o Supabase
+    if (state.parts.length > 0) {
+      await syncUpsertParts(state.parts);
+    }
+    if (state.sales.length > 0) {
+      await supabase.from("sales").upsert(state.sales.map(toSaleRow), { onConflict: "id" });
+    }
+    if (state.movements.length > 0) {
+      await supabase.from("movements").upsert(state.movements.map(toMovementRow), { onConflict: "id" });
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+if (typeof window !== "undefined" && supabaseEnabled) {
+  void pullFromCloud();
 }
 
 export const getState = () => state;
@@ -2168,6 +2641,8 @@ export const actions = {
       sales: [r.sale, ...state.sales],
       movements: [...r.movements, ...state.movements],
     });
+    const touchedParts = r.parts.filter((p) => r.sale.lines.some((l) => l.partId === p.id));
+    void syncSaleCreated(r.sale, r.movements, touchedParts);
     return r.sale;
   },
   cancelSale(saleId: string): Sale {
@@ -2201,11 +2676,18 @@ export const actions = {
       movements: [...cancelMovements, ...state.movements],
     });
 
+    const touchedParts = nextParts.filter((p) => returnedByPart.has(p.id));
+    void syncSaleCanceled(sale.id, cancelMovements, touchedParts);
+
     return sale;
   },
   recordCount(partId: string, counted: number) {
     const r = applyCount(state.parts, partId, counted);
     commit({ ...state, parts: r.parts, movements: r.movement ? [r.movement, ...state.movements] : state.movements });
+    const updatedPart = r.parts.find((p) => p.id === partId);
+    if (updatedPart) {
+      void syncMovementAndPart(updatedPart, r.movement);
+    }
   },
   addPart(input: NewPartInput): Part {
     const cleanName = input.name.trim();
@@ -2235,25 +2717,26 @@ export const actions = {
       equivalentIds: [],
     };
 
-    const nextMovements =
+    const entryMovement: Movement | undefined =
       input.stock > 0
-        ? [
-            {
-              id: uid("m"),
-              at: new Date().toISOString(),
-              partId: id,
-              delta: input.stock,
-              reason: "entrada" as const,
-            },
-            ...state.movements,
-          ]
-        : state.movements;
+        ? {
+            id: uid("m"),
+            at: new Date().toISOString(),
+            partId: id,
+            delta: input.stock,
+            reason: "entrada",
+          }
+        : undefined;
+
+    const nextMovements = entryMovement ? [entryMovement, ...state.movements] : state.movements;
 
     commit({
       ...state,
       parts: [newPart, ...state.parts],
       movements: nextMovements,
     });
+
+    void syncMovementAndPart(newPart, entryMovement);
     return newPart;
   },
   updatePart(partId: string, input: UpdatePartInput): Part {
@@ -2292,6 +2775,8 @@ export const actions = {
       parts: state.parts.map((p) => (p.id === partId ? updated : p)),
       cart: nextCart,
     });
+
+    void syncUpsertParts([updated]);
     return updated;
   },
   deletePart(partId: string) {
@@ -2302,21 +2787,23 @@ export const actions = {
       parts: state.parts.filter((p) => p.id !== partId),
       cart: nextCart,
     });
+    void syncDeletePart(partId);
   },
   addStockEntry(partId: string, qty: number, newPrice?: number) {
     const part = state.parts.find((p) => p.id === partId);
     if (!part) throw new Error("Peça não encontrada");
     if (!Number.isInteger(qty) || qty <= 0) throw new Error("Quantidade de entrada deve ser maior que zero");
 
-    const updatedParts = state.parts.map((p) =>
-      p.id === partId
-        ? {
-            ...p,
-            stock: p.stock + qty,
-            price: typeof newPrice === "number" && newPrice > 0 ? newPrice : p.price,
-          }
-        : p,
-    );
+    let updatedTarget: Part | undefined;
+    const updatedParts = state.parts.map((p) => {
+      if (p.id !== partId) return p;
+      updatedTarget = {
+        ...p,
+        stock: p.stock + qty,
+        price: typeof newPrice === "number" && newPrice > 0 ? newPrice : p.price,
+      };
+      return updatedTarget;
+    });
 
     const mov: Movement = {
       id: uid("m"),
@@ -2331,12 +2818,40 @@ export const actions = {
       parts: updatedParts,
       movements: [mov, ...state.movements],
     });
+
+    if (updatedTarget) {
+      void syncMovementAndPart(updatedTarget, mov);
+    }
+  },
+  importBackup(rawJson: string) {
+    const parsed = JSON.parse(rawJson) as Partial<AppState>;
+    if (!Array.isArray(parsed.parts)) {
+      throw new Error("Arquivo de backup inválido: lista de peças ausente.");
+    }
+    const next: AppState = {
+      parts: parsed.parts,
+      cart: typeof parsed.cart === "object" && parsed.cart !== null ? parsed.cart : {},
+      sales: Array.isArray(parsed.sales) ? parsed.sales : [],
+      movements: Array.isArray(parsed.movements) ? parsed.movements : [],
+    };
+    commit(next);
+    if (supabaseEnabled && supabase) {
+      void Promise.all([
+        next.parts.length > 0 ? supabase.from("parts").upsert(next.parts.map(toPartRow), { onConflict: "id" }) : Promise.resolve(),
+        next.sales.length > 0 ? supabase.from("sales").upsert(next.sales.map(toSaleRow), { onConflict: "id" }) : Promise.resolve(),
+        next.movements.length > 0
+          ? supabase.from("movements").upsert(next.movements.map(toMovementRow), { onConflict: "id" })
+          : Promise.resolve(),
+      ]);
+    }
   },
   clearCatalog() {
     commit({ parts: [], cart: {}, sales: [], movements: [] });
+    void syncClearAll();
   },
   resetDemo() {
     commit({ parts: seedParts, cart: {}, sales: [], movements: [] });
+    void syncClearAll().then(() => syncUpsertParts(seedParts));
   },
 };
 </file>
