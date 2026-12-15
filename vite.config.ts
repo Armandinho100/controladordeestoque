@@ -13,7 +13,7 @@ export default defineConfig({
         short_name: "Estoque",
         description: "Estoque e balcão para lojas de auto peças",
         lang: "pt-BR",
-        theme_color: "#1F2933",
+        theme_color: "#0a1020",
         background_color: "#F5F6F7",
         display: "standalone",
         start_url: "/",

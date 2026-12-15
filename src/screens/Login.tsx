@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { supabase } from "../supabase";
-import { Icon } from "../ui";
+import { Logo } from "../Logo";
 
 export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
   const [email, setEmail] = useState("");
@@ -35,8 +35,8 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <div className="brand-mark"><Icon.Nut size={24} /></div>
-          Ryan motos
+          <Logo size={38} />
+          <span className="brand-name">Ryan<em>motos</em></span>
         </div>
       </header>
       <main className="page" style={{ display: "grid", placeItems: "center", minHeight: "75vh" }}>

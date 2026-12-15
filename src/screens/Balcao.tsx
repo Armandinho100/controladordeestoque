@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { suggestCompanions } from "../domain/companions";
 import { findInStockEquivalent, searchParts } from "../domain/search";
 import { brl, InsufficientStockError } from "../domain/stock";
-import type { Part, PaymentMethod } from "../domain/types";
+import type { PaymentMethod } from "../domain/types";
 import { actions, useAppState } from "../store";
-import { Icon, StockBadge } from "../ui";
+import { Icon } from "../ui";
+import { ListaPecas } from "./ListaPecas";
 import { ConfirmarVenda } from "./ConfirmarVenda";
 
 const PAYMENTS: { id: PaymentMethod; label: string }[] = [
@@ -12,14 +13,6 @@ const PAYMENTS: { id: PaymentMethod; label: string }[] = [
   { id: "pix", label: "Pix" },
   { id: "cartao", label: "Cartão" },
 ];
-
-function formatApplications(part: Part): string {
-  const text = part.applications
-    .map((a) => [a.make, a.model, a.engine].filter(Boolean).join(" ").trim())
-    .filter(Boolean)
-    .join(" · ");
-  return text;
-}
 
 export function Balcao() {
   const { parts, cart } = useAppState();
@@ -152,70 +145,7 @@ export function Balcao() {
             Tente só o nome da peça, a moto ou parte do código.
           </div>
         ) : (
-          <>
-          <ul className="rcards only-mobile" aria-label="Resultados">
-            {hits.map(({ part }) => {
-              const equiv = part.stock <= 0 ? findInStockEquivalent(part, parts) : undefined;
-              const appLabel = formatApplications(part);
-              return (
-                <li className="rcard" key={part.id}>
-                  <div className="rcard-top">
-                    <span className="part-name">{part.name}</span>
-                    <strong style={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{brl(part.price)}</strong>
-                  </div>
-                  <div className="part-meta">
-                    <span className="mono">{part.sku}</span> · {part.brand}
-                    {appLabel ? ` · ${appLabel}` : ""}
-                  </div>
-                  <div className="rcard-mid">
-                    <StockBadge part={part} />
-                    {part.stock > 0 ? (
-                      <span className="muted" style={{ fontSize: 13 }}>Prateleira <strong className="mono" style={{ color: "var(--text)" }}>{part.shelf}</strong></span>
-                    ) : equiv ? (
-                      <span className="equiv" style={{ margin: 0 }}>Equivalente: {equiv.sku}</span>
-                    ) : null}
-                  </div>
-                  {actionFor(part, "add")}
-                </li>
-              );
-            })}
-          </ul>
-          <div className="table-wrap only-desktop">
-            <table className="t">
-              <thead>
-                <tr>
-                  <th scope="col" style={{ width: "38%" }}>Peça</th>
-                  <th scope="col" style={{ width: "11%" }}>Local</th>
-                  <th scope="col" style={{ width: "18%" }}>Saldo</th>
-                  <th scope="col" className="num" style={{ width: "14%" }}>Preço</th>
-                  <th scope="col" style={{ width: "19%" }}><span className="sr-only">Ação</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {hits.map(({ part }) => {
-                  const equiv = part.stock <= 0 ? findInStockEquivalent(part, parts) : undefined;
-                  const appLabel = formatApplications(part);
-                  return (
-                    <tr key={part.id}>
-                      <th scope="row">
-                        <div className="part-name">{part.name}</div>
-                        <div className="part-meta">
-                          <span className="mono">{part.sku}</span> · {part.brand}
-                          {appLabel ? ` · ${appLabel}` : ""}
-                        </div>
-                        {equiv && <div className="equiv">Equivalente em estoque: {equiv.name} ({equiv.sku})</div>}
-                      </th>
-                      <td className="mono">{part.stock > 0 ? part.shelf : "—"}</td>
-                      <td><StockBadge part={part} /></td>
-                      <td className="num price">{brl(part.price)}</td>
-                      <td className="num">{actionFor(part)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          </>
+          <ListaPecas rows={hits.map((h) => h.part)} renderAction={(p) => actionFor(p)} />
         )}
       </section>
 
@@ -225,14 +155,7 @@ export function Balcao() {
           <span className="muted" style={{ fontSize: 13 }}>{units === 1 ? "1 item" : `${units} itens`}</span>
         </div>
 
-        {lines.length === 0 ? (
-          <div className="muted" style={{ padding: "32px 20px", textAlign: "center", lineHeight: 1.5 }}>
-            Nenhum item na venda.
-            <br />
-            Busque uma peça e toque em Adicionar.
-          </div>
-        ) : (
-          lines.map(({ part, qty }) => (
+        {lines.map(({ part, qty }) => (
             <div className="line" key={part.id}>
               <div className="line-row">
                 <div className="part-name" style={{ fontSize: 14 }}>{part.name}</div>
@@ -247,8 +170,7 @@ export function Balcao() {
                 </div>
               </div>
             </div>
-          ))
-        )}
+          ))}
 
         {suggestions.length > 0 && (
           <div className="suggest">

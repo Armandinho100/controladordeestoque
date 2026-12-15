@@ -6,6 +6,7 @@ import { supabase, supabaseEnabled } from "./supabase";
 import { getStatus, onStatus, syncNow } from "./data/sync";
 import { Painel } from "./screens/Painel";
 import { LoginScreen } from "./screens/Login";
+import { Logo } from "./Logo";
 import { Icon } from "./ui";
 
 const ROUTES = [
@@ -102,8 +103,8 @@ export function App() {
       <div className="app">
         <header className="topbar">
           <div className="brand">
-            <div className="brand-mark"><Icon.Nut size={24} /></div>
-            Ryan motos
+            <Logo size={38} />
+          <span className="brand-name">Ryan<em>motos</em></span>
           </div>
         </header>
         <main className="page">Carregando sessão...</main>
@@ -119,8 +120,8 @@ export function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <div className="brand-mark"><Icon.Nut size={24} /></div>
-          Ryan motos
+          <Logo size={38} />
+          <span className="brand-name">Ryan<em>motos</em></span>
         </div>
         <nav className="nav" aria-label="Principal">
           {ROUTES.map((r) => (
@@ -142,20 +143,7 @@ export function App() {
                   : "Sincronizado"}
           </span>
           {supabaseEnabled && (
-            <button
-              type="button"
-              onClick={handleLogout}
-              style={{
-                marginLeft: 8,
-                padding: "4px 10px",
-                borderRadius: 6,
-                border: "1px solid rgba(255,255,255,0.18)",
-                background: "transparent",
-                color: "inherit",
-                cursor: "pointer",
-                fontSize: "0.8rem",
-              }}
-            >
+            <button type="button" className="sair" onClick={handleLogout}>
               Sair
             </button>
           )}

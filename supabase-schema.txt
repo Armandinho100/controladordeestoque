@@ -1,0 +1,51 @@
+﻿ESTRUTURA DO BANCO SUPABASE (schema public) - app Ryan motos
+
+COLUNA movements.id | text | nulo: NO | padrão: -
+COLUNA movements.at | timestamp with time zone | nulo: NO | padrão: -
+COLUNA movements.part_id | text | nulo: NO | padrão: -
+COLUNA movements.delta | integer | nulo: NO | padrão: -
+COLUNA movements.reason | text | nulo: NO | padrão: -
+COLUNA movements.ref | text | nulo: YES | padrão: -
+COLUNA parts.id | text | nulo: NO | padrão: -
+COLUNA parts.sku | text | nulo: NO | padrão: -
+COLUNA parts.name | text | nulo: NO | padrão: -
+COLUNA parts.brand | text | nulo: NO | padrão: -
+COLUNA parts.oem | jsonb | nulo: NO | padrão: '[]'::jsonb
+COLUNA parts.barcode | text | nulo: YES | padrão: -
+COLUNA parts.shelf | text | nulo: NO | padrão: 'A1'::text
+COLUNA parts.cost | numeric | nulo: NO | padrão: 0
+COLUNA parts.price | numeric | nulo: NO | padrão: 0
+COLUNA parts.stock | integer | nulo: NO | padrão: 0
+COLUNA parts.min_stock | integer | nulo: NO | padrão: 2
+COLUNA parts.applications | jsonb | nulo: NO | padrão: '[]'::jsonb
+COLUNA parts.equivalent_ids | jsonb | nulo: NO | padrão: '[]'::jsonb
+COLUNA parts.updated_at | timestamp with time zone | nulo: NO | padrão: now()
+COLUNA sales.id | text | nulo: NO | padrão: -
+COLUNA sales.at | timestamp with time zone | nulo: NO | padrão: -
+COLUNA sales.payment | text | nulo: NO | padrão: -
+COLUNA sales.lines | jsonb | nulo: NO | padrão: '[]'::jsonb
+COLUNA sales.total | numeric | nulo: NO | padrão: 0
+RESTRIÇÃO movements | PRIMARY KEY (id)
+RESTRIÇÃO parts | PRIMARY KEY (id)
+RESTRIÇÃO sales | PRIMARY KEY (id)
+RLS movements | ativo: t
+RLS parts | ativo: t
+RLS sales | ativo: t
+POLÍTICA movements.acesso_liberado_movements | ALL | papéis: {public} | using: true | check: true
+POLÍTICA movements.auth_all_movements | ALL | papéis: {authenticated} | using: true | check: true
+POLÍTICA movements.loja_movements | ALL | papéis: {authenticated} | using: true | check: true
+POLÍTICA parts.acesso_liberado_parts | ALL | papéis: {public} | using: true | check: true
+POLÍTICA parts.auth_all_parts | ALL | papéis: {authenticated} | using: true | check: true
+POLÍTICA parts.loja_parts | ALL | papéis: {authenticated} | using: true | check: true
+POLÍTICA sales.acesso_liberado_sales | ALL | papéis: {public} | using: true | check: true
+POLÍTICA sales.auth_all_sales | ALL | papéis: {authenticated} | using: true | check: true
+POLÍTICA sales.loja_sales | ALL | papéis: {authenticated} | using: true | check: true
+PERMISSÃO movements | anon | TRIGGER, REFERENCES, TRUNCATE
+PERMISSÃO movements | authenticated | TRIGGER, REFERENCES, TRUNCATE, DELETE, UPDATE, SELECT, INSERT
+PERMISSÃO parts | anon | TRUNCATE, REFERENCES, TRIGGER
+PERMISSÃO parts | authenticated | INSERT, TRIGGER, SELECT, UPDATE, DELETE, TRUNCATE, REFERENCES
+PERMISSÃO sales | anon | REFERENCES, TRIGGER, TRUNCATE
+PERMISSÃO sales | authenticated | INSERT, TRIGGER, REFERENCES, TRUNCATE, DELETE, UPDATE, SELECT
+CREATE UNIQUE INDEX movements_pkey ON public.movements USING btree (id)
+CREATE UNIQUE INDEX parts_pkey ON public.parts USING btree (id)
+CREATE UNIQUE INDEX sales_pkey ON public.sales USING btree (id)
