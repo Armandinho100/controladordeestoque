@@ -103,8 +103,7 @@ export function App() {
       <div className="app">
         <header className="topbar">
           <div className="brand">
-            <Logo size={38} />
-          <span className="brand-name">Ryan<em>motos</em></span>
+            <Logo height={46} />
           </div>
         </header>
         <main className="page">Carregando sessão...</main>
@@ -120,8 +119,7 @@ export function App() {
     <div className="app">
       <header className="topbar">
         <div className="brand">
-          <Logo size={38} />
-          <span className="brand-name">Ryan<em>motos</em></span>
+          <Logo height={46} />
         </div>
         <nav className="nav" aria-label="Principal">
           {ROUTES.map((r) => (
