@@ -37,6 +37,12 @@ export function Contar() {
 
   return (
     <div className="stack" style={{ maxWidth: 460 }}>
+      <div className="stack" style={{ gap: 4 }}>
+        <h1 className="title">Conferir estoque</h1>
+        <p className="muted" style={{ margin: 0 }}>
+          Confira a prateleira: encontre a peça, informe quantas unidades existem de verdade e o app corrige o saldo.
+        </p>
+      </div>
       <div className="stack" style={{ gap: 8 }}>
         <label htmlFor="c" className="muted" style={{ fontSize: 13, fontWeight: 600 }}>
           Código de barras, código da peça ou nome

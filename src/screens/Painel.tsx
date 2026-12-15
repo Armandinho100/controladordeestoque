@@ -1,3 +1,4 @@
+import { loja } from "../loja";
 import { useAppState } from "../store";
 import { brl, stockLevel } from "../domain/stock";
 import type { Sale } from "../domain/types";
@@ -36,7 +37,7 @@ export function Painel() {
   const top = [...sold].sort((a, b) => b[1] - a[1]).slice(0, 5);
 
   const message = encodeURIComponent(
-    "Pedido de compra - Ryan motos\n\n" + buy.map((p) => `${p.qty}x ${p.name} (${p.brand}, ${p.sku})`).join("\n"),
+    `Pedido de compra - ${loja.nome}\n\n` + buy.map((p) => `${p.qty}x ${p.name} (${p.brand}, ${p.sku})`).join("\n"),
   );
 
   const kpis = [
@@ -44,7 +45,7 @@ export function Painel() {
     { label: "Lucro bruto hoje", value: brl(profit(today)), hint: "preço menos custo" },
     { label: "Para repor", value: String(buy.length), hint: `${parts.filter((p) => p.stock <= 0).length} em falta` },
     {
-      label: "Estoque parado (custo)",
+      label: "Valor em estoque (custo)",
       value: brl(parts.reduce((t, p) => t + p.cost * Math.max(0, p.stock), 0)),
       hint: `${parts.length} peça(s) cadastradas`,
     },

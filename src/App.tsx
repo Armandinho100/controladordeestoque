@@ -7,12 +7,13 @@ import { getStatus, onStatus, syncNow } from "./data/sync";
 import { Painel } from "./screens/Painel";
 import { LoginScreen } from "./screens/Login";
 import { Logo } from "./Logo";
+import { loja } from "./loja";
 import { Icon } from "./ui";
 
 const ROUTES = [
-  { id: "painel", label: "Painel", icon: <Icon.Box /> },
   { id: "balcao", label: "Balcão", icon: <Icon.Cart /> },
   { id: "estoque", label: "Estoque", icon: <Icon.Box /> },
+  { id: "painel", label: "Painel", icon: <Icon.Chart /> },
   { id: "contar", label: "Conferir", icon: <Icon.Scan /> },
 ] as const;
 type RouteId = (typeof ROUTES)[number]["id"];
@@ -43,6 +44,13 @@ export function App() {
   const sync = useSyncExternalStore(onStatus, getStatus);
   const [authChecked, setAuthChecked] = useState(!supabaseEnabled);
   const [authenticated, setAuthenticated] = useState(!supabaseEnabled);
+
+  useEffect(() => {
+    document.title = loja.nome;
+    // o app sempre abre no Balcão, onde a loja vende
+    if (window.location.hash !== "#/balcao") window.history.replaceState(null, "", "#/balcao");
+    setRoute("balcao");
+  }, []);
 
   useEffect(() => {
     const onHash = () => setRoute(fromHash());

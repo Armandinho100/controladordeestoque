@@ -1345,12 +1345,6 @@ export function Painel() {
 }
 </file>
 
-<file path="src/Logo.tsx">
-export function Logo({ height = 46 }: { height?: number }) {
-  return <img src="/logo.png" alt="Ryan Motos" height={height} style={{ height, width: "auto", display: "block" }} />;
-}
-</file>
-
 <file path="src/supabase.ts">
 import { createClient } from "@supabase/supabase-js";
 
@@ -1520,6 +1514,12 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
       </main>
     </div>
   );
+}
+</file>
+
+<file path="src/Logo.tsx">
+export function Logo({ height = 46 }: { height?: number }) {
+  return <img src="/logo.png" alt="Adrian Motos" height={height} style={{ height, width: "auto", display: "block" }} />;
 }
 </file>
 
