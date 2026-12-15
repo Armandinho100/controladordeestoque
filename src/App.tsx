@@ -1,12 +1,15 @@
-import { FormEvent, useEffect, useState } from "react";
+import {useEffect, useState, useSyncExternalStore } from "react";
 import { Balcao } from "./screens/Balcao";
 import { Contar } from "./screens/Contar";
 import { Estoque } from "./screens/Estoque";
 import { supabase, supabaseEnabled } from "./supabase";
-import { pullFromCloud } from "./store";
+import { getStatus, onStatus, syncNow } from "./data/sync";
+import { Painel } from "./screens/Painel";
+import { LoginScreen } from "./screens/Login";
 import { Icon } from "./ui";
 
 const ROUTES = [
+  { id: "painel", label: "Painel", icon: <Icon.Box /> },
   { id: "balcao", label: "Balcão", icon: <Icon.Cart /> },
   { id: "estoque", label: "Estoque", icon: <Icon.Box /> },
   { id: "contar", label: "Contar", icon: <Icon.Scan /> },
@@ -33,129 +36,10 @@ function useOnline() {
   return online;
 }
 
-function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
-  const [email, setEmail] = useState("armandofurtado3@gmail.com");
-  const [password, setPassword] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!supabase) return;
-    setError(null);
-    setLoading(true);
-    try {
-      const { error: authError } = await supabase.auth.signInWithPassword({
-        email: email.trim(),
-        password,
-      });
-      if (authError) {
-        console.error(authError);
-        setError(authError.message);
-      } else {
-        onSuccess();
-      }
-    } catch {
-      setError("Não foi possível conectar ao servidor de login.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-mark"><Icon.Nut size={24} /></div>
-          Ryan motos
-        </div>
-      </header>
-      <main className="page" style={{ display: "grid", placeItems: "center", minHeight: "75vh" }}>
-        <form
-          onSubmit={handleSubmit}
-          style={{
-            width: "100%",
-            maxWidth: 380,
-            padding: 24,
-            borderRadius: 12,
-            border: "1px solid rgba(255,255,255,0.12)",
-            background: "rgba(255,255,255,0.03)",
-            display: "grid",
-            gap: 14,
-          }}
-        >
-          <div style={{ display: "grid", gap: 4 }}>
-            <h1 style={{ margin: 0, fontSize: "1.25rem" }}>Entrar no sistema</h1>
-            <p style={{ margin: 0, opacity: 0.75, fontSize: "0.9rem" }}>
-              Acesse com sua conta para sincronizar o estoque na nuvem.
-            </p>
-          </div>
-
-          <label style={{ display: "grid", gap: 6, fontSize: "0.9rem" }}>
-            E-mail
-            <input
-              type="email"
-              required
-              autoComplete="username"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              style={{
-                padding: "10px 12px",
-                borderRadius: 8,
-                border: "1px solid rgba(255,255,255,0.18)",
-                background: "rgba(0,0,0,0.25)",
-                color: "inherit",
-              }}
-            />
-          </label>
-
-          <label style={{ display: "grid", gap: 6, fontSize: "0.9rem" }}>
-            Senha
-            <input
-              type="password"
-              required
-              autoComplete="current-password"
-              placeholder="Digite sua senha"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              style={{
-                padding: "10px 12px",
-                borderRadius: 8,
-                border: "1px solid rgba(255,255,255,0.18)",
-                background: "rgba(0,0,0,0.25)",
-                color: "inherit",
-              }}
-            />
-          </label>
-
-          {error && (
-            <div style={{ color: "#ff6b6b", fontSize: "0.88rem" }} role="alert">
-              {error}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={loading}
-            style={{
-              padding: "11px 14px",
-              borderRadius: 8,
-              border: 0,
-              fontWeight: 600,
-              cursor: loading ? "wait" : "pointer",
-            }}
-          >
-            {loading ? "Entrando..." : "Entrar"}
-          </button>
-        </form>
-      </main>
-    </div>
-  );
-}
-
 export function App() {
   const [route, setRoute] = useState<RouteId>(fromHash);
   const online = useOnline();
+  const sync = useSyncExternalStore(onStatus, getStatus);
   const [authChecked, setAuthChecked] = useState(!supabaseEnabled);
   const [authenticated, setAuthenticated] = useState(!supabaseEnabled);
 
@@ -191,20 +75,18 @@ export function App() {
     };
   }, []);
 
-  // Busca os dados da nuvem ao entrar, ao voltar para o app e a cada 10 segundos
+  // Envia a fila e busca a nuvem ao entrar, ao voltar para o app e a cada 10 segundos
   useEffect(() => {
     if (!supabaseEnabled || !authenticated) return;
     const sync = () => {
-      if (document.visibilityState === "visible" && navigator.onLine) void pullFromCloud();
+      if (document.visibilityState === "visible") void syncNow();
     };
     sync();
     const timer = window.setInterval(sync, 10000);
-    window.addEventListener("focus", sync);
     window.addEventListener("online", sync);
     document.addEventListener("visibilitychange", sync);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener("focus", sync);
       window.removeEventListener("online", sync);
       document.removeEventListener("visibilitychange", sync);
     };
@@ -249,8 +131,16 @@ export function App() {
           ))}
         </nav>
         <div className="status" role="status">
-          <span className={online ? "dot" : "dot off"} />
-          {online ? "Online" : "Offline · salvando neste aparelho"}
+          <span className={online && !sync.error ? "dot" : "dot off"} />
+          <span title={sync.error ?? undefined}>
+            {!online
+              ? `Offline · ${sync.pending} para enviar`
+              : sync.error
+                ? `Erro ao sincronizar: ${sync.error}`
+                : sync.pending
+                  ? `Enviando ${sync.pending}...`
+                  : "Sincronizado"}
+          </span>
           {supabaseEnabled && (
             <button
               type="button"
@@ -272,6 +162,7 @@ export function App() {
         </div>
       </header>
       <main className="page">
+        {route === "painel" && <Painel />}
         {route === "balcao" && <Balcao />}
         {route === "estoque" && <Estoque />}
         {route === "contar" && <Contar />}

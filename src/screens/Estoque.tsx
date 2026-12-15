@@ -1,9 +1,9 @@
 import { useMemo, useRef, useState } from "react";
 import { searchParts } from "../domain/search";
-import { brl, marginPct, stockLevel } from "../domain/stock";
+import { brl, stockLevel } from "../domain/stock";
 import type { Part, PaymentMethod } from "../domain/types";
 import { actions, useAppState } from "../store";
-import { StockBadge } from "../ui";
+import { ListaPecas } from "./ListaPecas";
 
 type Filter = "todos" | "out" | "low";
 type SortBy = "alpha-asc" | "qty-asc" | "qty-desc" | "price-asc" | "price-desc" | "shelf";
@@ -20,7 +20,7 @@ export function Estoque() {
   const [sortBy, setSortBy] = useState<SortBy>("alpha-asc");
   const [query, setQuery] = useState("");
   const [showNewForm, setShowNewForm] = useState(false);
-  const [showSales, setShowSales] = useState(true);
+  const [showSales, setShowSales] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -223,13 +223,6 @@ export function Estoque() {
     }
   };
 
-  const handleClearAll = () => {
-    if (!confirm("Limpar todas as peças, vendas e movimentações para começar do zero?")) return;
-    actions.clearCatalog();
-    setEditingId(null);
-    setEntryPartId("");
-    setFeedback("Catálogo limpo. Agora você pode protocolar as peças da loja do zero.");
-  };
 
   return (
     <>
@@ -372,77 +365,10 @@ export function Estoque() {
         <div className="empty">
           Nenhuma peça encontrada no catálogo atual.
           <br />
-          Clique em <strong>+ Cadastrar peça</strong> para adicionar ou use <strong>Restaurar dados de exemplo</strong> abaixo.
+          Clique em <strong>+ Cadastrar peça</strong> para adicionar.
         </div>
       ) : (
-        <>
-          <ul className="rcards only-mobile" aria-label="Lista de estoque">
-            {rows.map((p) => {
-              const appText = p.applications.map((a) => [a.make, a.model].filter(Boolean).join(" ").trim()).filter(Boolean).join(" · ");
-              return (
-                <li className="rcard" key={p.id}>
-                  <div className="rcard-top">
-                    <span className="part-name">{p.name}</span>
-                    <strong style={{ fontVariantNumeric: "tabular-nums" }}>{brl(p.price)}</strong>
-                  </div>
-                  <div className="part-meta">
-                    <span className="mono">{p.sku}</span> · {p.brand} · Local <strong className="mono">{p.shelf}</strong>
-                    {appText ? ` · ${appText}` : ""}
-                  </div>
-                  <div className="rcard-mid">
-                    <StockBadge part={p} />
-                    <span className="muted" style={{ fontSize: 13 }}>Mín: {p.minStock} · Margem: {marginPct(p.price, p.cost).toLocaleString("pt-BR")}%</span>
-                  </div>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button className="btn" style={{ flex: 1 }} onClick={() => startEdit(p)}>Editar</button>
-                    <button className="btn" style={{ flex: 1, borderColor: "var(--out-fg)", color: "var(--out-fg)" }} onClick={() => handleDelete(p)}>Excluir</button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-
-          <div className="table-wrap only-desktop">
-            <table className="t">
-              <thead>
-                <tr>
-                  <th scope="col" style={{ width: "30%" }}>Peça</th>
-                  <th scope="col" style={{ width: "10%" }}>Local</th>
-                  <th scope="col" style={{ width: "16%" }}>Saldo</th>
-                  <th scope="col" className="num" style={{ width: "9%" }}>Mínimo</th>
-                  <th scope="col" className="num" style={{ width: "12%" }}>Preço</th>
-                  <th scope="col" className="num" style={{ width: "10%" }}>Margem</th>
-                  <th scope="col" className="num" style={{ width: "13%" }}>Ações</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((p) => {
-                  const appText = p.applications.map((a) => [a.make, a.model].filter(Boolean).join(" ").trim()).filter(Boolean).join(" · ");
-                  return (
-                    <tr key={p.id}>
-                      <th scope="row">
-                        <div className="part-name">{p.name}</div>
-                        <div className="part-meta">
-                          <span className="mono">{p.sku}</span> · {p.brand}
-                          {appText ? ` · ${appText}` : ""}
-                        </div>
-                      </th>
-                      <td className="mono">{p.shelf}</td>
-                      <td><StockBadge part={p} /></td>
-                      <td className="num">{p.minStock}</td>
-                      <td className="num price">{brl(p.price)}</td>
-                      <td className="num">{marginPct(p.price, p.cost).toLocaleString("pt-BR")}%</td>
-                      <td className="num" style={{ whiteSpace: "nowrap" }}>
-                        <button className="btn" style={{ height: 34, padding: "0 10px", fontSize: 13 }} onClick={() => startEdit(p)}>Editar</button>
-                        <button className="btn" style={{ height: 34, padding: "0 10px", fontSize: 13, marginLeft: 6, borderColor: "var(--out-fg)", color: "var(--out-fg)" }} onClick={() => handleDelete(p)}>Excluir</button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </>
+        <ListaPecas rows={rows} onEdit={startEdit} onDelete={handleDelete} />
       )}
 
       <section className="rcard" style={{ gap: 12 }} aria-label="Vendas registradas">
@@ -517,21 +443,11 @@ export function Estoque() {
         onChange={handleImportFile}
       />
 
-      <p className="muted" style={{ fontSize: 13 }}>
-        {sales.length} vendas e {movements.length} movimentações registradas neste aparelho.{" "}
-        <button className="btn" style={{ height: 36, marginLeft: 8 }} onClick={handleExportBackup}>
-          Exportar backup
-        </button>
-        <button className="btn" style={{ height: 36, marginLeft: 8 }} onClick={() => fileInputRef.current?.click()}>
-          Importar backup
-        </button>
-        <button className="btn" style={{ height: 36, marginLeft: 8 }} onClick={handleClearAll}>
-          Limpar catálogo
-        </button>
-        <button className="btn" style={{ height: 36, marginLeft: 8 }} onClick={() => confirm("Voltar aos dados de exemplo? As vendas feitas aqui serão apagadas.") && actions.resetDemo()}>
-          Restaurar dados de exemplo
-        </button>
-      </p>
+      <details className="options">
+        <summary>⋯ Opções de backup</summary>
+        <button className="btn" onClick={handleExportBackup}>Exportar backup</button>
+        <button className="btn" onClick={() => fileInputRef.current?.click()}>Importar backup</button>
+      </details>
     </>
   );
 }
