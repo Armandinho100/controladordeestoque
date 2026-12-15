@@ -42,14 +42,15 @@ export function Balcao() {
       return (
         <button className={`btn ${addClass}`} disabled={full} onClick={() => actions.addToCart(part.id)}>
           <Icon.Plus />
-          {full ? "No limite" : "Adicionar"}
+          <span className="txt">{full ? "No limite" : "Adicionar"}</span>
         </button>
       );
     }
     const equiv = findInStockEquivalent(part, parts);
     return (
       <button className="btn btn-dashed" disabled={!equiv} onClick={() => equiv && setQuery(equiv.sku)}>
-        {equiv ? "Ver equivalente em estoque" : "Sem equivalente"}
+        <span className="txt">{equiv ? "Ver equivalente" : "Sem equivalente"}</span>
+        <span className="ico">{equiv ? "⇄" : "–"}</span>
       </button>
     );
   };

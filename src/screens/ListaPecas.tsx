@@ -12,38 +12,41 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
   const close = (el: HTMLElement) => el.closest("details")?.removeAttribute("open");
 
   return (
-    <div className={`pecas ${renderAction ? "modo-venda" : ""}`} role="table" aria-label="Lista de peças">
-      <div className="peca head" role="row">
-        <span>Peça</span><span>Local</span><span>Quantidade</span><span>Preço</span><span />
+    <div className={`planilha ${renderAction ? "" : "com-menu"}`} role="table" aria-label="Lista de peças">
+      <div className="pl-row pl-head" role="row">
+        <span className="pl-n">#</span><span>Peça</span><span className="pl-local">Local</span>
+        <span className="pl-qtd">Qtd.</span><span className="pl-preco">Preço</span><span />
       </div>
-      {rows.map((p) => {
+      {rows.map((p, i) => {
+        const level = stockLevel(p);
         const moto = p.applications.map((a) => `${a.make} ${a.model}`.trim()).filter(Boolean).join(", ");
         return (
-          <div className={`peca ${stockLevel(p)}`} role="row" key={p.id}>
-            <div className="c-nome">
+          <div className="pl-row" role="row" key={p.id}>
+            <span className="pl-n">{i + 1}</span>
+            <div className="pl-nome">
               <strong>{p.name}</strong>
               <small>{[p.brand, p.sku, moto].filter(Boolean).join(" · ")}</small>
             </div>
-            <div className="c-local"><span className="tag">{p.shelf}</span></div>
-            <div className="c-qtd"><b>{p.stock}</b></div>
-            <div className="c-preco">{brl(p.price)}</div>
-            {renderAction ? (
-              <div className="c-acao">{renderAction(p)}</div>
-            ) : (
-              <details
-                className="menu c-acao"
-                onBlur={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.removeAttribute("open");
-                }}
-              >
-                <summary aria-label={`Ações de ${p.name}`} onClick={(e) => e.currentTarget.focus()}>⋮</summary>
-                <div>
-                  <small>Custo {brl(p.cost)} · margem {marginPct(p.price, p.cost).toLocaleString("pt-BR")}%</small>
-                  <button onClick={(e) => { close(e.currentTarget); onEdit?.(p); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Editar</button>
-                  <button className="danger" onClick={(e) => { close(e.currentTarget); onDelete?.(p); }}>Excluir</button>
-                </div>
-              </details>
-            )}
+            <span className="pl-local">{p.shelf}</span>
+            <span className={`pl-qtd ${level}`}>{p.stock}</span>
+            <span className="pl-preco">{brl(p.price)}</span>
+            <div className="pl-acao">
+              {renderAction ? renderAction(p) : (
+                <details
+                  className="menu"
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.removeAttribute("open");
+                  }}
+                >
+                  <summary aria-label={`Ações de ${p.name}`} onClick={(e) => e.currentTarget.focus()}>⋮</summary>
+                  <div>
+                    <small>Custo {brl(p.cost)} · margem {marginPct(p.price, p.cost).toLocaleString("pt-BR")}%</small>
+                    <button onClick={(e) => { close(e.currentTarget); onEdit?.(p); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Editar</button>
+                    <button className="danger" onClick={(e) => { close(e.currentTarget); onDelete?.(p); }}>Excluir</button>
+                  </div>
+                </details>
+              )}
+            </div>
           </div>
         );
       })}

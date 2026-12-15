@@ -13,7 +13,7 @@ const ROUTES = [
   { id: "painel", label: "Painel", icon: <Icon.Box /> },
   { id: "balcao", label: "Balcão", icon: <Icon.Cart /> },
   { id: "estoque", label: "Estoque", icon: <Icon.Box /> },
-  { id: "contar", label: "Contar", icon: <Icon.Scan /> },
+  { id: "contar", label: "Conferir", icon: <Icon.Scan /> },
 ] as const;
 type RouteId = (typeof ROUTES)[number]["id"];
 
