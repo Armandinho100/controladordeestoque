@@ -44,7 +44,6 @@ public/
   apple-touch-icon.png
   icon-192.png
   icon-512.png
-  icon.svg
   logo.png
 src/
   data/
@@ -60,14 +59,18 @@ src/
     types.ts
   screens/
     Balcao.tsx
+    ChegouMercadoria.tsx
     ConfirmarVenda.tsx
     Contar.tsx
     Estoque.tsx
+    FormPeca.tsx
     ListaPecas.tsx
     Login.tsx
     Painel.tsx
+    Vendas.tsx
   App.tsx
   Logo.tsx
+  loja.ts
   main.tsx
   store.ts
   styles.css
@@ -79,6 +82,7 @@ index.html
 package.json
 README.md
 ryan_motos_logo_4.png
+supabase-confianca.sql
 supabase-schema.txt
 tsconfig.json
 vite.config.ts
@@ -551,6 +555,67 @@ export interface Movement {
 }
 </file>
 
+<file path="src/screens/ChegouMercadoria.tsx">
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import type { Part } from "../domain/types";
+import { actions } from "../store";
+
+export function ChegouMercadoria({ parts, onClose, onDone }: {
+  parts: Part[];
+  onClose: () => void;
+  onDone: (msg: string) => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  const [partId, setPartId] = useState("");
+  const [qty, setQty] = useState(1);
+  const [price, setPrice] = useState("");
+  const [erro, setErro] = useState("");
+  const sorted = [...parts].sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      const novo = price.trim() ? Number(price.replace(",", ".")) : undefined;
+      actions.addStockEntry(partId, qty, novo);
+      onDone(`+${qty} ${parts.find((p) => p.id === partId)?.name ?? ""}`);
+      onClose();
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Não foi possível dar entrada");
+    }
+  };
+
+  return (
+    <dialog ref={ref} className="venda" onClose={onClose}>
+      <form onSubmit={submit}>
+        <h2>Chegou mercadoria</h2>
+        <label className="campo-form">
+          <span>Peça</span>
+          <select value={partId} onChange={(e) => setPartId(e.target.value)} required>
+            <option value="" />
+            {sorted.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.sku}</option>)}
+          </select>
+        </label>
+        <div className="stepper">
+          <button type="button" onClick={() => setQty(Math.max(1, qty - 1))} aria-label="Menos">−</button>
+          <b>{qty}</b>
+          <button type="button" onClick={() => setQty(qty + 1)} aria-label="Mais">+</button>
+        </div>
+        <label className="campo-form">
+          <span>Novo preço R$ (se mudou)</span>
+          <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="decimal" />
+        </label>
+        {erro && <p className="alerta">{erro}</p>}
+        <div className="acoes">
+          <button type="button" className="btn" onClick={onClose}>Cancelar</button>
+          <button type="submit" className="pill" disabled={!partId}>Dar entrada</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+</file>
+
 <file path="src/screens/ConfirmarVenda.tsx">
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { brl, round2 } from "../domain/stock";
@@ -619,125 +684,144 @@ export function ConfirmarVenda({ lines, payment, onConfirm, onClose }: {
 }
 </file>
 
-<file path="src/screens/Contar.tsx">
-import { useMemo, useRef, useState } from "react";
-import { searchParts } from "../domain/search";
+<file path="src/screens/FormPeca.tsx">
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { Part } from "../domain/types";
-import { actions, useAppState } from "../store";
-import { Icon } from "../ui";
+import { actions } from "../store";
 
-export function Contar() {
-  const { parts } = useAppState();
-  const [query, setQuery] = useState("");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [counted, setCounted] = useState(0);
-  const [done, setDone] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+const num = (v: string) => Number(v.replace(",", ".")) || 0;
+const motos = (p?: Part) => p?.applications.map((a) => [a.make, a.model].filter(Boolean).join(" ")).join(", ") ?? "";
 
-  const selected = parts.find((p) => p.id === selectedId) ?? null;
-  const hits = useMemo(() => (query.trim() ? searchParts(parts, query, { limit: 5 }) : []), [parts, query]);
+/** Cadastro e edição de peça: só o essencial à vista, o resto em "Mais detalhes". */
+export function FormPeca({ part, onClose, onSaved }: {
+  part?: Part;
+  onClose: () => void;
+  onSaved: (msg: string) => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  const [f, setF] = useState({
+    name: part?.name ?? "", sku: part?.sku ?? "", price: part ? String(part.price) : "", stock: part ? String(part.stock) : "1",
+    brand: part?.brand ?? "", shelf: part?.shelf ?? "", cost: part ? String(part.cost) : "", min: part ? String(part.minStock) : "2",
+    barcode: "", motos: motos(part),
+  });
+  const [erro, setErro] = useState("");
+  const set = (k: keyof typeof f) => (e: ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
 
-  const pick = (p: Part) => {
-    setSelectedId(p.id);
-    setCounted(p.stock);
-    setQuery("");
-    setDone(null);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      const base = {
+        name: f.name, sku: f.sku, brand: f.brand, shelf: f.shelf, cost: num(f.cost), price: num(f.price),
+        stock: Math.max(0, parseInt(f.stock, 10) || 0), minStock: Math.max(0, parseInt(f.min, 10) || 0),
+        applicationText: f.motos,
+      };
+      const saved = part ? actions.updatePart(part.id, base) : actions.addPart({ ...base, barcode: f.barcode });
+      onSaved(`${saved.name} salva`);
+      onClose();
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Não foi possível salvar");
+    }
   };
-  const diff = selected ? counted - selected.stock : 0;
 
-  const confirm = () => {
-    if (!selected) return;
-    actions.recordCount(selected.id, counted);
-    setDone(
-      diff === 0
-        ? `${selected.sku}: confere com o sistema.`
-        : `${selected.sku}: saldo ajustado de ${selected.stock} para ${counted} un.`,
-    );
-    setSelectedId(null);
-    inputRef.current?.focus();
+  const campo = (k: keyof typeof f, label: string, extra: object = {}) => (
+    <label className="campo-form">
+      <span>{label}</span>
+      <input value={f[k]} onChange={set(k)} {...extra} />
+    </label>
+  );
+
+  return (
+    <dialog ref={ref} className="venda" onClose={onClose}>
+      <form onSubmit={submit}>
+        <h2>{part ? "Editar peça" : "Nova peça"}</h2>
+        {campo("name", "Nome", { autoFocus: true, required: true })}
+        <div className="duas">
+          {campo("sku", "Código")}
+          {campo("price", "Preço R$", { inputMode: "decimal", required: true })}
+        </div>
+        {campo("stock", "Quantidade", { inputMode: "numeric" })}
+        <details className="mais">
+          <summary>Mais detalhes</summary>
+          <div className="duas">{campo("brand", "Marca")}{campo("shelf", "Local")}</div>
+          <div className="duas">{campo("cost", "Custo R$", { inputMode: "decimal" })}{campo("min", "Avisar abaixo de", { inputMode: "numeric" })}</div>
+          {!part && campo("barcode", "Código de barras")}
+          {campo("motos", "Serve em (motos)", { placeholder: "CG 160, Titan 150" })}
+        </details>
+        {erro && <p className="alerta">{erro}</p>}
+        <div className="acoes">
+          <button type="button" className="btn" onClick={onClose}>Cancelar</button>
+          <button type="submit" className="pill">Salvar</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+</file>
+
+<file path="src/screens/Vendas.tsx">
+import { useState } from "react";
+import { brl } from "../domain/stock";
+import { actions, useAppState } from "../store";
+
+const PAGAMENTO = { dinheiro: "Dinheiro", pix: "Pix", cartao: "Cartão" } as const;
+
+export function Vendas() {
+  const { sales, parts } = useAppState();
+  const [aviso, setAviso] = useState("");
+  const nome = (id: string) => parts.find((p) => p.id === id)?.name ?? "Peça excluída";
+
+  const cancelar = (id: string, total: number) => {
+    if (!confirm(`Cancelar a venda de ${brl(total)}? As peças voltam ao estoque.`)) return;
+    try {
+      actions.cancelSale(id);
+      setAviso("Venda cancelada");
+      window.setTimeout(() => setAviso(""), 2500);
+    } catch (err) {
+      setAviso(err instanceof Error ? err.message : "Não foi possível cancelar");
+    }
   };
 
   return (
-    <div className="stack" style={{ maxWidth: 460 }}>
-      <div className="stack" style={{ gap: 8 }}>
-        <label htmlFor="c" className="muted" style={{ fontSize: 13, fontWeight: 600 }}>
-          Código de barras, código da peça ou nome
-        </label>
-        <div className="search">
-          <Icon.Scan />
-          <input
-            id="c"
-            ref={inputRef}
-            type="search"
-            autoComplete="off"
-            autoFocus
-            placeholder="Passe o leitor ou digite"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && hits[0]) pick(hits[0].part);
-            }}
-          />
-        </div>
-        {hits.length > 0 && (
-          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-            {hits.map(({ part }) => (
-              <li key={part.id}>
-                <button className="btn" style={{ width: "100%", height: "auto", minHeight: 56, justifyContent: "space-between", textAlign: "left", padding: "8px 16px" }} onClick={() => pick(part)}>
-                  <span>
-                    <span className="part-name">{part.name}</span>
-                    <span className="part-meta" style={{ display: "block" }}>
-                      <span className="mono">{part.sku}</span> · {part.brand} · {part.shelf}
-                    </span>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      {done && (
-        <div className="notice" style={{ background: "var(--ok-bg)", color: "var(--ok-fg)" }} role="status">
-          <Icon.Check size={18} /> {done}
+    <>
+      <h1 className="title">Vendas</h1>
+      {sales.length === 0 ? (
+        <p className="empty">Nenhuma venda ainda</p>
+      ) : (
+        <div className="planilha vendas" role="table" aria-label="Vendas registradas">
+          <div className="pl-row pl-head" role="row">
+            <span>Quando</span><span>Peças</span><span>Pagou</span><span className="pl-preco">Total</span><span />
+          </div>
+          {sales.slice(0, 200).map((s) => (
+            <div className="pl-row" role="row" key={s.id}>
+              <span>{new Date(s.at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
+              <div className="pl-nome">
+                <strong>{s.lines.map((l) => `${l.qty}x ${nome(l.partId)}`).join(", ")}</strong>
+              </div>
+              <span>{PAGAMENTO[s.payment]}</span>
+              <span className="pl-preco">{brl(s.total)}</span>
+              <div className="pl-acao">
+                <details className="menu">
+                  <summary aria-label="Ações da venda">⋮</summary>
+                  <div><button className="danger" onClick={() => cancelar(s.id, s.total)}>Cancelar venda</button></div>
+                </details>
+              </div>
+            </div>
+          ))}
         </div>
       )}
-
-      {selected && (
-        <div className="count-box">
-          <div>
-            <div className="part-name" style={{ fontSize: 17 }}>{selected.name}</div>
-            <div className="part-meta">
-              <span className="mono">{selected.sku}</span> · {selected.brand} · Prateleira <strong className="mono">{selected.shelf}</strong>
-            </div>
-          </div>
-          <div className="total" style={{ borderTop: "1px solid var(--border)", paddingTop: 12 }}>
-            <span className="muted">Saldo no sistema</span>
-            <strong style={{ fontSize: 18 }}>{selected.stock} un.</strong>
-          </div>
-          <div className="stack" style={{ gap: 8 }}>
-            <span style={{ fontWeight: 600, fontSize: 14 }}>Quantidade contada</span>
-            <div className="stepper">
-              <button aria-label="Diminuir contagem" onClick={() => setCounted((c) => Math.max(0, c - 1))}>−</button>
-              <output aria-live="polite">{counted}</output>
-              <button className="plus" aria-label="Aumentar contagem" onClick={() => setCounted((c) => c + 1)}>+</button>
-            </div>
-          </div>
-          {diff === 0 ? (
-            <div className="notice" style={{ background: "var(--ok-bg)", color: "var(--ok-fg)" }}>
-              <Icon.Check size={18} /> Confere com o sistema
-            </div>
-          ) : (
-            <div className="notice" style={{ background: "var(--low-bg)", color: "var(--low-fg)" }}>
-              <Icon.Alert size={18} /> Diferença de {diff > 0 ? "+" : "−"}{Math.abs(diff)} un. · será registrada no inventário
-            </div>
-          )}
-          <button className="btn btn-primary" onClick={confirm}>Confirmar contagem</button>
-        </div>
-      )}
-    </div>
+      {aviso && <div className="toast">{aviso}</div>}
+    </>
   );
 }
+</file>
+
+<file path="src/loja.ts">
+// Dados da loja. Para outro cliente: troque o nome e os arquivos public/logo.png e public/icon-*.png.
+export const loja = {
+  nome: "Adrian Motos",
+  descricao: "Estoque e balcão para lojas de auto peças",
+};
 </file>
 
 <file path="src/main.tsx">
@@ -751,59 +835,6 @@ createRoot(document.getElementById("root") as HTMLElement).render(
     <App />
   </StrictMode>,
 );
-</file>
-
-<file path="src/ui.tsx">
-import type { ReactNode } from "react";
-import type { Part } from "./domain/types";
-import { stockLevel } from "./domain/stock";
-
-const stroke = {
-  fill: "none",
-  stroke: "currentColor",
-  strokeWidth: 2,
-  strokeLinecap: "round",
-  strokeLinejoin: "round",
-  "aria-hidden": true,
-} as const;
-
-export const Icon = {
-  Search: ({ size = 22 }: { size?: number }) => (
-    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke}><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
-  ),
-  Cart: ({ size = 24 }: { size?: number }) => (
-    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke}><circle cx="9" cy="20" r="1.5" /><circle cx="18" cy="20" r="1.5" /><path d="M3 4h2.5l2.2 11h10.6l2-8H6.5" /></svg>
-  ),
-  Box: ({ size = 24 }: { size?: number }) => (
-    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke}><path d="M4 8l8-4 8 4v9l-8 4-8-4z" /><path d="M4 8l8 4 8-4M12 12v9" /></svg>
-  ),
-  Scan: ({ size = 24 }: { size?: number }) => (
-    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke}><path d="M4 7V5a1 1 0 011-1h2M17 4h2a1 1 0 011 1v2M20 17v2a1 1 0 01-1 1h-2M7 20H5a1 1 0 01-1-1v-2M8 12h8" /></svg>
-  ),
-  Nut: ({ size = 24 }: { size?: number }) => (
-    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke} strokeWidth={2}><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z" /><circle cx="12" cy="12" r="3" /></svg>
-  ),
-  Plus: ({ size = 16 }: { size?: number }) => (
-    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke} strokeWidth={2.5}><path d="M12 5v14M5 12h14" /></svg>
-  ),
-  Check: ({ size = 16 }: { size?: number }) => (
-    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke} strokeWidth={2.2}><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.7 2.7L16 9.5" /></svg>
-  ),
-  Alert: ({ size = 16 }: { size?: number }) => (
-    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke} strokeWidth={2.2}><path d="M12 4l9 16H3z" /><path d="M12 10v4M12 17.5v.01" /></svg>
-  ),
-  Cross: ({ size = 16 }: { size?: number }) => (
-    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke} strokeWidth={2.2}><circle cx="12" cy="12" r="9" /><path d="M9 9l6 6M15 9l-6 6" /></svg>
-  ),
-};
-
-/** Estado do saldo: sempre ícone + texto, nunca só cor. */
-export function StockBadge({ part }: { part: Pick<Part, "stock" | "minStock"> }): ReactNode {
-  const level = stockLevel(part);
-  if (level === "out") return <span className="badge out"><Icon.Cross />Em falta</span>;
-  if (level === "low") return <span className="badge low"><Icon.Alert />Baixo · {part.stock} un.</span>;
-  return <span className="badge ok"><Icon.Check />{part.stock} un.</span>;
-}
 </file>
 
 <file path=".gitignore">
@@ -940,10 +971,6 @@ CREATE UNIQUE INDEX sales_pkey ON public.sales USING btree (id)
   },
   "include": ["src", "vite.config.ts"]
 }
-</file>
-
-<file path="public/icon.svg">
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1fb5a6"/><stop offset="1" stop-color="#0b5f59"/></linearGradient></defs><rect width="512" height="512" fill="url(#g)"/><g fill="none" stroke="#fff" stroke-linecap="round"><circle cx="256" cy="256" r="130" stroke-width="30"/><line x1="296.0" y1="256.0" x2="374.0" y2="256.0" stroke-width="16"/><line x1="276.0" y1="290.6" x2="315.0" y2="358.2" stroke-width="16"/><line x1="236.0" y1="290.6" x2="197.0" y2="358.2" stroke-width="16"/><line x1="216.0" y1="256.0" x2="138.0" y2="256.0" stroke-width="16"/><line x1="236.0" y1="221.4" x2="197.0" y2="153.8" stroke-width="16"/><line x1="276.0" y1="221.4" x2="315.0" y2="153.8" stroke-width="16"/><circle cx="256" cy="256" r="30" fill="#fff" stroke="none"/></g></svg>
 </file>
 
 <file path="src/domain/search.ts">
@@ -1229,118 +1256,129 @@ export function marginPct(price: number, cost: number): number {
 }
 </file>
 
-<file path="src/screens/Painel.tsx">
-import { useAppState } from "../store";
-import { brl, stockLevel } from "../domain/stock";
-import type { Sale } from "../domain/types";
+<file path="src/screens/Contar.tsx">
+import { useMemo, useRef, useState } from "react";
+import { searchParts } from "../domain/search";
+import type { Part } from "../domain/types";
+import { actions, useAppState } from "../store";
+import { Icon } from "../ui";
 
-const day = (d: Date | string) => new Date(d).toLocaleDateString("pt-BR");
-const profit = (sales: Sale[]) =>
-  sales.reduce((t, s) => t + s.lines.reduce((u, l) => u + (l.unitPrice - l.unitCost) * l.qty, 0), 0);
-const sum = (sales: Sale[]) => sales.reduce((t, s) => t + s.total, 0);
+export function Contar() {
+  const { parts } = useAppState();
+  const [query, setQuery] = useState("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [counted, setCounted] = useState(0);
+  const [done, setDone] = useState<string | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
-export function Painel() {
-  const { parts, sales } = useAppState();
-  const today = sales.filter((s) => day(s.at) === day(new Date()));
+  const selected = parts.find((p) => p.id === selectedId) ?? null;
+  const hits = useMemo(() => (query.trim() ? searchParts(parts, query, { limit: 5 }) : []), [parts, query]);
 
-  const week = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date();
-    d.setDate(d.getDate() - (6 - i));
-    return {
-      label: d.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", ""),
-      total: sum(sales.filter((s) => day(s.at) === day(d))),
-    };
-  });
-  const max = Math.max(1, ...week.map((w) => w.total));
+  const pick = (p: Part) => {
+    setSelectedId(p.id);
+    setCounted(p.stock);
+    setQuery("");
+    setDone(null);
+  };
+  const diff = selected ? counted - selected.stock : 0;
 
-  // Sugestão de compra: repor até o dobro do mínimo
-  const buy = parts
-    .filter((p) => stockLevel(p) !== "ok")
-    .map((p) => ({ ...p, qty: Math.max(1, p.minStock * 2 - p.stock) }))
-    .sort((a, b) => a.stock - b.stock);
-  const buyCost = buy.reduce((t, p) => t + p.qty * p.cost, 0);
-
-  const since = Date.now() - 30 * 86400000;
-  const sold = new Map<string, number>();
-  sales
-    .filter((s) => new Date(s.at).getTime() >= since)
-    .forEach((s) => s.lines.forEach((l) => sold.set(l.partId, (sold.get(l.partId) ?? 0) + l.qty)));
-  const top = [...sold].sort((a, b) => b[1] - a[1]).slice(0, 5);
-
-  const message = encodeURIComponent(
-    "Pedido de compra - Ryan motos\n\n" + buy.map((p) => `${p.qty}x ${p.name} (${p.brand}, ${p.sku})`).join("\n"),
-  );
-
-  const kpis = [
-    { label: "Vendido hoje", value: brl(sum(today)), hint: `${today.length} venda(s)` },
-    { label: "Lucro bruto hoje", value: brl(profit(today)), hint: "preço menos custo" },
-    { label: "Para repor", value: String(buy.length), hint: `${parts.filter((p) => p.stock <= 0).length} em falta` },
-    {
-      label: "Estoque parado (custo)",
-      value: brl(parts.reduce((t, p) => t + p.cost * Math.max(0, p.stock), 0)),
-      hint: `${parts.length} peça(s) cadastradas`,
-    },
-  ];
+  const confirm = () => {
+    if (!selected) return;
+    actions.recordCount(selected.id, counted);
+    setDone(
+      diff === 0
+        ? `${selected.sku}: confere com o sistema.`
+        : `${selected.sku}: saldo ajustado de ${selected.stock} para ${counted} un.`,
+    );
+    setSelectedId(null);
+    inputRef.current?.focus();
+  };
 
   return (
-    <>
-      <h1 className="title">Painel</h1>
-      <div className="cards">
-        {kpis.map((k) => (
-          <div className="card" key={k.label}>
-            <span className="label">{k.label}</span>
-            <span className="value">{k.value}</span>
-            <span className="muted">{k.hint}</span>
-          </div>
-        ))}
+    <div className="stack" style={{ maxWidth: 460 }}>
+      <div className="stack" style={{ gap: 4 }}>
+        <h1 className="title">Conferir estoque</h1>
+        <p className="muted" style={{ margin: 0 }}>
+          Confira a prateleira: encontre a peça, informe quantas unidades existem de verdade e o app corrige o saldo.
+        </p>
       </div>
-
-      <section className="panel">
-        <header>
-          <h2>Comprar agora</h2>
-          {buy.length > 0 && (
-            <a className="pill" href={`https://wa.me/?text=${message}`} target="_blank" rel="noreferrer">
-              Enviar lista no WhatsApp
-            </a>
-          )}
-        </header>
-        {buy.length === 0 && <p className="muted">Nada para repor.</p>}
-        {buy.map((p) => (
-          <div className="item-linha" key={p.id}>
-            <div>
-              <strong>{p.name}</strong>
-              <div className="muted">{p.brand} · restam {p.stock} (mín. {p.minStock})</div>
-            </div>
-            <strong>comprar {p.qty}</strong>
-          </div>
-        ))}
-        {buy.length > 0 && <p className="muted">Investimento estimado: {brl(buyCost)}</p>}
-      </section>
-
-      <div className="split">
-        <section className="panel">
-          <header><h2>Últimos 7 dias</h2><span className="muted">{brl(week.reduce((t, w) => t + w.total, 0))}</span></header>
-          <div className="bars">
-            {week.map((w, i) => (
-              <div key={i} title={brl(w.total)}>
-                <span style={{ height: `${(w.total / max) * 100}%` }} />
-                <small>{w.label}</small>
-              </div>
+      <div className="stack" style={{ gap: 8 }}>
+        <label htmlFor="c" className="muted" style={{ fontSize: 13, fontWeight: 600 }}>
+          Código de barras, código da peça ou nome
+        </label>
+        <div className="search">
+          <Icon.Scan />
+          <input
+            id="c"
+            ref={inputRef}
+            type="search"
+            autoComplete="off"
+            autoFocus
+            placeholder="Passe o leitor ou digite"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && hits[0]) pick(hits[0].part);
+            }}
+          />
+        </div>
+        {hits.length > 0 && (
+          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+            {hits.map(({ part }) => (
+              <li key={part.id}>
+                <button className="btn" style={{ width: "100%", height: "auto", minHeight: 56, justifyContent: "space-between", textAlign: "left", padding: "8px 16px" }} onClick={() => pick(part)}>
+                  <span>
+                    <span className="part-name">{part.name}</span>
+                    <span className="part-meta" style={{ display: "block" }}>
+                      <span className="mono">{part.sku}</span> · {part.brand} · {part.shelf}
+                    </span>
+                  </span>
+                </button>
+              </li>
             ))}
-          </div>
-        </section>
-        <section className="panel">
-          <header><h2>Mais vendidas (30 dias)</h2></header>
-          {top.length === 0 && <p className="muted">Ainda sem vendas.</p>}
-          {top.map(([id, qty]) => (
-            <div className="item-linha" key={id}>
-              <span>{parts.find((p) => p.id === id)?.name ?? "Peça excluída"}</span>
-              <strong>{qty} un.</strong>
-            </div>
-          ))}
-        </section>
+          </ul>
+        )}
       </div>
-    </>
+
+      {done && (
+        <div className="notice" style={{ background: "var(--ok-bg)", color: "var(--ok-fg)" }} role="status">
+          <Icon.Check size={18} /> {done}
+        </div>
+      )}
+
+      {selected && (
+        <div className="count-box">
+          <div>
+            <div className="part-name" style={{ fontSize: 17 }}>{selected.name}</div>
+            <div className="part-meta">
+              <span className="mono">{selected.sku}</span> · {selected.brand} · Prateleira <strong className="mono">{selected.shelf}</strong>
+            </div>
+          </div>
+          <div className="total" style={{ borderTop: "1px solid var(--border)", paddingTop: 12 }}>
+            <span className="muted">Saldo no sistema</span>
+            <strong style={{ fontSize: 18 }}>{selected.stock} un.</strong>
+          </div>
+          <div className="stack" style={{ gap: 8 }}>
+            <span style={{ fontWeight: 600, fontSize: 14 }}>Quantidade contada</span>
+            <div className="stepper">
+              <button aria-label="Diminuir contagem" onClick={() => setCounted((c) => Math.max(0, c - 1))}>−</button>
+              <output aria-live="polite">{counted}</output>
+              <button className="plus" aria-label="Aumentar contagem" onClick={() => setCounted((c) => c + 1)}>+</button>
+            </div>
+          </div>
+          {diff === 0 ? (
+            <div className="notice" style={{ background: "var(--ok-bg)", color: "var(--ok-fg)" }}>
+              <Icon.Check size={18} /> Confere com o sistema
+            </div>
+          ) : (
+            <div className="notice" style={{ background: "var(--low-bg)", color: "var(--low-fg)" }}>
+              <Icon.Alert size={18} /> Diferença de {diff > 0 ? "+" : "−"}{Math.abs(diff)} un. · será registrada no inventário
+            </div>
+          )}
+          <button className="btn btn-primary" onClick={confirm}>Confirmar contagem</button>
+        </div>
+      )}
+    </div>
   );
 }
 </file>
@@ -1517,10 +1555,206 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
 }
 </file>
 
-<file path="src/Logo.tsx">
-export function Logo({ height = 46 }: { height?: number }) {
-  return <img src="/logo.png" alt="Adrian Motos" height={height} style={{ height, width: "auto", display: "block" }} />;
+<file path="src/screens/Painel.tsx">
+import { loja } from "../loja";
+import { useAppState } from "../store";
+import { brl, stockLevel } from "../domain/stock";
+import type { Sale } from "../domain/types";
+
+const day = (d: Date | string) => new Date(d).toLocaleDateString("pt-BR");
+const profit = (sales: Sale[]) =>
+  sales.reduce((t, s) => t + s.lines.reduce((u, l) => u + (l.unitPrice - l.unitCost) * l.qty, 0), 0);
+const sum = (sales: Sale[]) => sales.reduce((t, s) => t + s.total, 0);
+
+export function Painel() {
+  const { parts, sales } = useAppState();
+  const today = sales.filter((s) => day(s.at) === day(new Date()));
+
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (6 - i));
+    return {
+      label: d.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", ""),
+      total: sum(sales.filter((s) => day(s.at) === day(d))),
+    };
+  });
+  const max = Math.max(1, ...week.map((w) => w.total));
+
+  // Sugestão de compra: repor até o dobro do mínimo
+  const buy = parts
+    .filter((p) => stockLevel(p) !== "ok")
+    .map((p) => ({ ...p, qty: Math.max(1, p.minStock * 2 - p.stock) }))
+    .sort((a, b) => a.stock - b.stock);
+  const buyCost = buy.reduce((t, p) => t + p.qty * p.cost, 0);
+
+  const since = Date.now() - 30 * 86400000;
+  const sold = new Map<string, number>();
+  sales
+    .filter((s) => new Date(s.at).getTime() >= since)
+    .forEach((s) => s.lines.forEach((l) => sold.set(l.partId, (sold.get(l.partId) ?? 0) + l.qty)));
+  const top = [...sold].sort((a, b) => b[1] - a[1]).slice(0, 5);
+
+  const message = encodeURIComponent(
+    `Pedido de compra - ${loja.nome}\n\n` + buy.map((p) => `${p.qty}x ${p.name} (${p.brand}, ${p.sku})`).join("\n"),
+  );
+
+  const kpis = [
+    { label: "Vendido hoje", value: brl(sum(today)), hint: `${today.length} venda(s)` },
+    { label: "Lucro bruto hoje", value: brl(profit(today)), hint: "preço menos custo" },
+    { label: "Para repor", value: String(buy.length), hint: `${parts.filter((p) => p.stock <= 0).length} em falta` },
+    {
+      label: "Valor em estoque (custo)",
+      value: brl(parts.reduce((t, p) => t + p.cost * Math.max(0, p.stock), 0)),
+      hint: `${parts.length} peça(s) cadastradas`,
+    },
+  ];
+
+  return (
+    <>
+      <h1 className="title">Painel</h1>
+      <div className="cards">
+        {kpis.map((k) => (
+          <div className="card" key={k.label}>
+            <span className="label">{k.label}</span>
+            <span className="value">{k.value}</span>
+            <span className="muted">{k.hint}</span>
+          </div>
+        ))}
+      </div>
+
+      <section className="panel">
+        <header>
+          <h2>Comprar agora</h2>
+          {buy.length > 0 && (
+            <a className="pill" href={`https://wa.me/?text=${message}`} target="_blank" rel="noreferrer">
+              Enviar lista no WhatsApp
+            </a>
+          )}
+        </header>
+        {buy.length === 0 && <p className="muted">Nada para repor.</p>}
+        {buy.map((p) => (
+          <div className="item-linha" key={p.id}>
+            <div>
+              <strong>{p.name}</strong>
+              <div className="muted">{p.brand} · restam {p.stock} (mín. {p.minStock})</div>
+            </div>
+            <strong>comprar {p.qty}</strong>
+          </div>
+        ))}
+        {buy.length > 0 && <p className="muted">Investimento estimado: {brl(buyCost)}</p>}
+      </section>
+
+      <div className="split">
+        <section className="panel">
+          <header><h2>Últimos 7 dias</h2><span className="muted">{brl(week.reduce((t, w) => t + w.total, 0))}</span></header>
+          <div className="bars">
+            {week.map((w, i) => (
+              <div key={i} title={brl(w.total)}>
+                <span style={{ height: `${(w.total / max) * 100}%` }} />
+                <small>{w.label}</small>
+              </div>
+            ))}
+          </div>
+        </section>
+        <section className="panel">
+          <header><h2>Mais vendidas (30 dias)</h2></header>
+          {top.length === 0 && <p className="muted">Ainda sem vendas.</p>}
+          {top.map(([id, qty]) => (
+            <div className="item-linha" key={id}>
+              <span>{parts.find((p) => p.id === id)?.name ?? "Peça excluída"}</span>
+              <strong>{qty} un.</strong>
+            </div>
+          ))}
+        </section>
+      </div>
+    </>
+  );
 }
+</file>
+
+<file path="src/ui.tsx">
+import type { ReactNode } from "react";
+import type { Part } from "./domain/types";
+import { stockLevel } from "./domain/stock";
+
+const stroke = {
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 2,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  "aria-hidden": true,
+} as const;
+
+export const Icon = {
+  Search: ({ size = 22 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke}><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+  ),
+  Cart: ({ size = 24 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke}><circle cx="9" cy="20" r="1.5" /><circle cx="18" cy="20" r="1.5" /><path d="M3 4h2.5l2.2 11h10.6l2-8H6.5" /></svg>
+  ),
+  Box: ({ size = 24 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke}><path d="M4 8l8-4 8 4v9l-8 4-8-4z" /><path d="M4 8l8 4 8-4M12 12v9" /></svg>
+  ),
+  Chart: ({ size = 24 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke}><path d="M4 20V4M4 20h16" /><path d="M8 16v-4M12 16V8M16 16v-6" /></svg>
+  ),
+  Receipt: ({ size = 24 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke}><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" /><path d="M9 8h6M9 12h6" /></svg>
+  ),
+  Scan: ({ size = 24 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke}><path d="M4 7V5a1 1 0 011-1h2M17 4h2a1 1 0 011 1v2M20 17v2a1 1 0 01-1 1h-2M7 20H5a1 1 0 01-1-1v-2M8 12h8" /></svg>
+  ),
+  Nut: ({ size = 24 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke} strokeWidth={2}><path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z" /><circle cx="12" cy="12" r="3" /></svg>
+  ),
+  Plus: ({ size = 16 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke} strokeWidth={2.5}><path d="M12 5v14M5 12h14" /></svg>
+  ),
+  Check: ({ size = 16 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke} strokeWidth={2.2}><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.7 2.7L16 9.5" /></svg>
+  ),
+  Alert: ({ size = 16 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke} strokeWidth={2.2}><path d="M12 4l9 16H3z" /><path d="M12 10v4M12 17.5v.01" /></svg>
+  ),
+  Cross: ({ size = 16 }: { size?: number }) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...stroke} strokeWidth={2.2}><circle cx="12" cy="12" r="9" /><path d="M9 9l6 6M15 9l-6 6" /></svg>
+  ),
+};
+
+/** Estado do saldo: sempre ícone + texto, nunca só cor. */
+export function StockBadge({ part }: { part: Pick<Part, "stock" | "minStock"> }): ReactNode {
+  const level = stockLevel(part);
+  if (level === "out") return <span className="badge out"><Icon.Cross />Em falta</span>;
+  if (level === "low") return <span className="badge low"><Icon.Alert />Baixo · {part.stock} un.</span>;
+  return <span className="badge ok"><Icon.Check />{part.stock} un.</span>;
+}
+</file>
+
+<file path="supabase-confianca.sql">
+-- O banco passa a calcular o saldo. Rode uma única vez no SQL Editor.
+create or replace function public.aplicar_movimento() returns trigger
+language plpgsql set search_path = public as $$
+begin
+  update parts set stock = stock + new.delta, updated_at = now() where id = new.part_id;
+  return new;
+end $$;
+
+drop trigger if exists movimento_atualiza_saldo on public.movements;
+create trigger movimento_atualiza_saldo after insert on public.movements
+  for each row execute function public.aplicar_movimento();
+
+-- limpa regras repetidas ou abertas demais
+do $$
+declare t text;
+begin
+  foreach t in array array['parts','sales','movements'] loop
+    execute format('drop policy if exists %I on public.%I', 'acesso_liberado_' || t, t);
+    execute format('drop policy if exists %I on public.%I', 'auth_all_' || t, t);
+    execute format('revoke all on public.%I from anon', t);
+    execute format('revoke truncate on public.%I from authenticated', t);
+  end loop;
+end $$;
 </file>
 
 <file path="src/screens/ListaPecas.tsx">
@@ -1581,19 +1815,27 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
 }
 </file>
 
+<file path="src/Logo.tsx">
+import { loja } from "./loja";
+
+export function Logo({ height = 46 }: { height?: number }) {
+  return <img src="/logo.png" alt={loja.nome} height={height} style={{ height, width: "auto", display: "block" }} />;
+}
+</file>
+
 <file path="index.html">
 <!doctype html>
 <html lang="pt-BR">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0a1020" />
+    <meta name="theme-color" content="#141210" />
     <link rel="icon" href="/icon-192.png" type="image/png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600&family=Manrope:wght@400;500;600;700;800&display=swap" />
-    <title>Ryan motos</title>
+    <title>Estoque e balcão</title>
   </head>
   <body>
     <div id="root"></div>
@@ -1603,6 +1845,7 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
 </file>
 
 <file path="vite.config.ts">
+import { loja } from "./src/loja";
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
@@ -1614,14 +1857,14 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["logo.png", "apple-touch-icon.png"],
       manifest: {
-        name: "Ryan motos",
-        short_name: "Ryan Motos",
-        description: "Estoque e balcão para lojas de auto peças",
+        name: loja.nome,
+        short_name: loja.nome,
+        description: loja.descricao,
         lang: "pt-BR",
-        theme_color: "#0a1020",
+        theme_color: "#141210",
         background_color: "#F5F6F7",
         display: "standalone",
-        start_url: "/",
+        start_url: "/#/balcao",
         icons: [
           { src: "icon-192.png", sizes: "192x192", type: "image/png", purpose: "any maskable" },
           { src: "icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" },
@@ -1632,462 +1875,6 @@ export default defineConfig({
   ],
   test: { environment: "node", include: ["src/**/*.test.ts"] },
 });
-</file>
-
-<file path="src/screens/Estoque.tsx">
-import { useMemo, useRef, useState } from "react";
-import { searchParts } from "../domain/search";
-import { brl, stockLevel } from "../domain/stock";
-import type { Part, PaymentMethod } from "../domain/types";
-import { actions, useAppState } from "../store";
-import { ListaPecas } from "./ListaPecas";
-
-type Filter = "todos" | "out" | "low";
-type SortBy = "alpha-asc" | "qty-asc" | "qty-desc" | "price-asc" | "price-desc" | "shelf";
-
-const PAYMENT_LABEL: Record<PaymentMethod, string> = {
-  dinheiro: "Dinheiro",
-  pix: "Pix",
-  cartao: "Cartão",
-};
-
-export function Estoque() {
-  const { parts, sales, movements } = useAppState();
-  const [filter, setFilter] = useState<Filter>("todos");
-  const [sortBy, setSortBy] = useState<SortBy>("alpha-asc");
-  const [query, setQuery] = useState("");
-  const [showNewForm, setShowNewForm] = useState(false);
-  const [showSales, setShowSales] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Campos de cadastro rápido de nova peça
-  const [name, setName] = useState("");
-  const [sku, setSku] = useState("");
-  const [brand, setBrand] = useState("");
-  const [barcode, setBarcode] = useState("");
-  const [shelf, setShelf] = useState("");
-  const [applicationText, setApplicationText] = useState("");
-  const [cost, setCost] = useState("");
-  const [price, setPrice] = useState("");
-  const [stock, setStock] = useState("1");
-  const [minStock, setMinStock] = useState("2");
-
-  // Campos de edição de peça existente
-  const [editName, setEditName] = useState("");
-  const [editSku, setEditSku] = useState("");
-  const [editBrand, setEditBrand] = useState("");
-  const [editShelf, setEditShelf] = useState("");
-  const [editApp, setEditApp] = useState("");
-  const [editCost, setEditCost] = useState("");
-  const [editPrice, setEditPrice] = useState("");
-  const [editStock, setEditStock] = useState("0");
-  const [editMinStock, setEditMinStock] = useState("0");
-
-  // Entrada rápida em peça existente
-  const [entryPartId, setEntryPartId] = useState("");
-  const [entryQty, setEntryQty] = useState("1");
-  const [entryPrice, setEntryPrice] = useState("");
-
-  const partsById = useMemo(() => new Map(parts.map((p) => [p.id, p])), [parts]);
-
-  const counts = useMemo(() => {
-    let out = 0;
-    let low = 0;
-    let value = 0;
-    let salesTotal = 0;
-    for (const p of parts) {
-      const l = stockLevel(p);
-      if (l === "out") out++;
-      else if (l === "low") low++;
-      value += p.cost * p.stock;
-    }
-    for (const s of sales) {
-      salesTotal += s.total;
-    }
-    return { out, low, value, salesTotal };
-  }, [parts, sales]);
-
-  const rows = useMemo(() => {
-    const base = searchParts(parts, query, { limit: 500 }).map((h) => h.part);
-    const filtered = base.filter((p) => filter === "todos" || stockLevel(p) === filter);
-
-    return [...filtered].sort((a, b) => {
-      switch (sortBy) {
-        case "qty-asc":
-          return a.stock - b.stock || a.name.localeCompare(b.name, "pt-BR");
-        case "qty-desc":
-          return b.stock - a.stock || a.name.localeCompare(b.name, "pt-BR");
-        case "price-asc":
-          return a.price - b.price || a.name.localeCompare(b.name, "pt-BR");
-        case "price-desc":
-          return b.price - a.price || a.name.localeCompare(b.name, "pt-BR");
-        case "shelf":
-          return a.shelf.localeCompare(b.shelf, "pt-BR") || a.name.localeCompare(b.name, "pt-BR");
-        case "alpha-asc":
-        default:
-          return a.name.localeCompare(b.name, "pt-BR");
-      }
-    });
-  }, [parts, query, filter, sortBy]);
-
-  const startEdit = (p: Part) => {
-    setEditingId(p.id);
-    setShowNewForm(false);
-    setEditName(p.name);
-    setEditSku(p.sku);
-    setEditBrand(p.brand);
-    setEditShelf(p.shelf);
-    setEditApp(p.applications.map((a) => [a.make, a.model].filter(Boolean).join(" ")).join(", "));
-    setEditCost(String(p.cost));
-    setEditPrice(String(p.price));
-    setEditStock(String(p.stock));
-    setEditMinStock(String(p.minStock));
-  };
-
-  const handleSaveEdit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingId) return;
-    try {
-      const updated = actions.updatePart(editingId, {
-        name: editName,
-        sku: editSku,
-        brand: editBrand,
-        shelf: editShelf,
-        applicationText: editApp,
-        cost: Number(editCost.replace(",", ".")) || 0,
-        price: Number(editPrice.replace(",", ".")) || 0,
-        stock: Math.max(0, parseInt(editStock, 10) || 0),
-        minStock: Math.max(0, parseInt(editMinStock, 10) || 0),
-      });
-      setEditingId(null);
-      setFeedback(`Peça "${updated.name}" atualizada.`);
-    } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Erro ao salvar alteração.");
-    }
-  };
-
-  const handleDelete = (p: Part) => {
-    if (!confirm(`Excluir "${p.name}" (${p.sku}) do estoque?`)) return;
-    actions.deletePart(p.id);
-    if (editingId === p.id) setEditingId(null);
-    if (entryPartId === p.id) setEntryPartId("");
-    setFeedback(`Peça "${p.name}" removida.`);
-  };
-
-  const handleCreatePart = (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      const created = actions.addPart({
-        name,
-        sku,
-        brand,
-        barcode,
-        shelf,
-        applicationText,
-        cost: Number(cost.replace(",", ".")) || 0,
-        price: Number(price.replace(",", ".")) || 0,
-        stock: Math.max(0, parseInt(stock, 10) || 0),
-        minStock: Math.max(0, parseInt(minStock, 10) || 0),
-      });
-      setName("");
-      setSku("");
-      setBrand("");
-      setBarcode("");
-      setShelf("");
-      setApplicationText("");
-      setCost("");
-      setPrice("");
-      setStock("1");
-      setMinStock("2");
-      setShowNewForm(false);
-      setFeedback(`Peça "${created.name}" cadastrada (${created.stock} un.).`);
-    } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Erro ao cadastrar peça.");
-    }
-  };
-
-  const handleEntry = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!entryPartId) return;
-    try {
-      const qty = Math.max(1, parseInt(entryQty, 10) || 1);
-      const parsedPrice = entryPrice.trim() ? Number(entryPrice.replace(",", ".")) : undefined;
-      actions.addStockEntry(entryPartId, qty, parsedPrice);
-      const target = parts.find((p) => p.id === entryPartId);
-      setEntryQty("1");
-      setEntryPrice("");
-      setFeedback(`Entrada de +${qty} un. registrada em "${target?.name ?? "peça"}".`);
-    } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Erro ao lançar entrada.");
-    }
-  };
-
-  const handleCancelSale = (saleId: string, total: number) => {
-    if (!confirm(`Cancelar venda de ${brl(total)} e devolver os itens ao estoque?`)) return;
-    try {
-      actions.cancelSale(saleId);
-      setFeedback(`Venda de ${brl(total)} cancelada. Itens devolvidos ao estoque.`);
-    } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Erro ao cancelar venda.");
-    }
-  };
-
-  const handleExportBackup = () => {
-    const payload = JSON.stringify({ parts, sales, movements }, null, 2);
-    const blob = new Blob([payload], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    const stamp = new Date().toISOString().slice(0, 10);
-    a.href = url;
-    a.download = `ryan-motos-backup-${stamp}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setFeedback("Backup JSON baixado com sucesso.");
-  };
-
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    try {
-      const text = await file.text();
-      actions.importBackup(text);
-      setFeedback(`Backup "${file.name}" restaurado com sucesso.`);
-    } catch (err) {
-      setFeedback(err instanceof Error ? err.message : "Falha ao importar backup.");
-    }
-  };
-
-
-  return (
-    <>
-      <div className="cards">
-        <div className="card"><span className="label">Peças cadastradas</span><span className="value">{parts.length}</span></div>
-        <div className="card"><span className="label">Em falta</span><span className="value" style={{ color: "var(--out-fg)" }}>{counts.out}</span></div>
-        <div className="card"><span className="label">Abaixo do mínimo</span><span className="value" style={{ color: "var(--low-fg)" }}>{counts.low}</span></div>
-        <div className="card"><span className="label">Valor em estoque (custo)</span><span className="value">{brl(counts.value)}</span></div>
-      </div>
-
-      {feedback && (
-        <div className="notice" style={{ background: "var(--ok-bg)", color: "var(--ok-fg)" }} role="status">
-          {feedback}
-        </div>
-      )}
-
-      <div className="chips">
-        <button
-          className="btn btn-primary"
-          style={{ width: "auto", height: 44, fontSize: 14 }}
-          onClick={() => {
-            setEditingId(null);
-            setShowNewForm((v) => !v);
-          }}
-        >
-          {showNewForm ? "Fechar cadastro" : "+ Cadastrar peça"}
-        </button>
-
-        <label className="sr-only" htmlFor="eq">Filtrar estoque</label>
-        <input
-          id="eq"
-          type="search"
-          placeholder="Filtrar por nome, código, moto ou barras"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          style={{ height: 44, minWidth: 240, padding: "0 14px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--surface)" }}
-        />
-
-        <label className="sr-only" htmlFor="sort-estoque">Ordenar por</label>
-        <select
-          id="sort-estoque"
-          value={sortBy}
-          onChange={(e) => setSortBy(e.target.value as SortBy)}
-          style={{ height: 44, padding: "0 12px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--surface)" }}
-        >
-          <option value="alpha-asc">Ordem alfabética (A–Z)</option>
-          <option value="qty-asc">Quantidade: menor → maior</option>
-          <option value="qty-desc">Quantidade: maior → menor</option>
-          <option value="price-asc">Preço: menor → maior</option>
-          <option value="price-desc">Preço: maior → menor</option>
-          <option value="shelf">Local / prateleira</option>
-        </select>
-
-        {(["todos", "out", "low"] as const).map((f) => (
-          <button key={f} className="chip" aria-pressed={filter === f} onClick={() => setFilter(f)}>
-            {f === "todos" ? "Todas" : f === "out" ? "Em falta" : "Baixo"}
-          </button>
-        ))}
-      </div>
-
-      {editingId && (
-        <form onSubmit={handleSaveEdit} className="rcard" style={{ gap: 12, borderColor: "var(--accent)" }}>
-          <strong style={{ fontSize: 16 }}>Editar peça</strong>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
-            <input required placeholder="Nome da peça" value={editName} onChange={(e) => setEditName(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-            <input placeholder="Código / SKU" value={editSku} onChange={(e) => setEditSku(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-            <input placeholder="Marca" value={editBrand} onChange={(e) => setEditBrand(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-            <input placeholder="Moto / aplicação" value={editApp} onChange={(e) => setEditApp(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-            <input placeholder="Local / prateleira" value={editShelf} onChange={(e) => setEditShelf(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-            <input type="number" min="0" step="0.01" placeholder="Custo (R$)" value={editCost} onChange={(e) => setEditCost(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-            <input required type="number" min="0" step="0.01" placeholder="Preço de venda (R$)" value={editPrice} onChange={(e) => setEditPrice(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-            <input required type="number" min="0" step="1" placeholder="Saldo em estoque" value={editStock} onChange={(e) => setEditStock(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-            <input type="number" min="0" step="1" placeholder="Estoque mínimo" value={editMinStock} onChange={(e) => setEditMinStock(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-          </div>
-          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-            <button type="button" className="btn" onClick={() => setEditingId(null)}>Cancelar</button>
-            <button type="submit" className="btn" style={{ background: "var(--accent)", color: "var(--on-accent)", borderColor: "var(--accent)" }}>Salvar alterações</button>
-          </div>
-        </form>
-      )}
-
-      {showNewForm && (
-        <form onSubmit={handleCreatePart} className="rcard" style={{ gap: 12 }}>
-          <strong style={{ fontSize: 16 }}>Cadastrar nova peça</strong>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
-            <input required placeholder="Nome da peça (ex.: Pastilha freio)" value={name} onChange={(e) => setName(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-            <input placeholder="Código / SKU (opcional)" value={sku} onChange={(e) => setSku(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-            <input placeholder="Marca (ex.: Cobreq, NGK)" value={brand} onChange={(e) => setBrand(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-            <input placeholder="Moto / aplicação (ex.: Titan 160)" value={applicationText} onChange={(e) => setApplicationText(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-            <input placeholder="Local / prateleira (ex.: A2)" value={shelf} onChange={(e) => setShelf(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-            <input placeholder="Código de barras (opcional)" value={barcode} onChange={(e) => setBarcode(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-            <input type="number" min="0" step="0.01" placeholder="Custo (R$)" value={cost} onChange={(e) => setCost(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-            <input required type="number" min="0" step="0.01" placeholder="Preço de venda (R$)" value={price} onChange={(e) => setPrice(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-            <input required type="number" min="0" step="1" placeholder="Qtd inicial" value={stock} onChange={(e) => setStock(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-            <input type="number" min="0" step="1" placeholder="Estoque mínimo" value={minStock} onChange={(e) => setMinStock(e.target.value)} style={{ height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }} />
-          </div>
-          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
-            <button type="button" className="btn" onClick={() => setShowNewForm(false)}>Cancelar</button>
-            <button type="submit" className="btn" style={{ background: "var(--accent)", color: "var(--on-accent)", borderColor: "var(--accent)" }}>Salvar peça</button>
-          </div>
-        </form>
-      )}
-
-      <form onSubmit={handleEntry} className="rcard" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10 }}>
-        <strong style={{ fontSize: 14 }}>Entrada rápida:</strong>
-        <select
-          value={entryPartId}
-          onChange={(e) => setEntryPartId(e.target.value)}
-          style={{ height: 42, minWidth: 220, flex: "1 1 220px", padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }}
-        >
-          <option value="">Selecione uma peça...</option>
-          {[...parts].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")).map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name} ({p.sku}) — saldo: {p.stock}
-            </option>
-          ))}
-        </select>
-        <input
-          type="number"
-          min="1"
-          step="1"
-          placeholder="Qtd"
-          value={entryQty}
-          onChange={(e) => setEntryQty(e.target.value)}
-          style={{ width: 84, height: 42, padding: "0 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }}
-        />
-        <input
-          type="number"
-          min="0"
-          step="0.01"
-          placeholder="Novo preço (opcional)"
-          value={entryPrice}
-          onChange={(e) => setEntryPrice(e.target.value)}
-          style={{ width: 190, height: 42, padding: "0 12px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--bg)" }}
-        />
-        <button type="submit" className="btn" style={{ width: "auto" }} disabled={!entryPartId}>Dar entrada</button>
-      </form>
-
-      {rows.length === 0 ? (
-        <div className="empty">
-          Nenhuma peça encontrada no catálogo atual.
-          <br />
-          Clique em <strong>+ Cadastrar peça</strong> para adicionar.
-        </div>
-      ) : (
-        <ListaPecas rows={rows} onEdit={startEdit} onDelete={handleDelete} />
-      )}
-
-      <section className="rcard" style={{ gap: 12 }} aria-label="Vendas registradas">
-        <div className="rcard-top">
-          <div>
-            <strong style={{ fontSize: 16 }}>Vendas registradas ({sales.length})</strong>
-            <div className="part-meta">Total vendido neste aparelho: <strong>{brl(counts.salesTotal)}</strong></div>
-          </div>
-          <button className="btn" style={{ width: "auto", height: 36, fontSize: 13 }} onClick={() => setShowSales((v) => !v)}>
-            {showSales ? "Esconder" : "Mostrar"}
-          </button>
-        </div>
-
-        {showSales && (
-          sales.length === 0 ? (
-            <div className="muted" style={{ fontSize: 14 }}>Nenhuma venda registrada ainda.</div>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {sales.map((s) => {
-                const hora = new Date(s.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
-                const data = new Date(s.at).toLocaleDateString("pt-BR");
-                return (
-                  <div
-                    key={s.id}
-                    style={{
-                      display: "flex",
-                      flexWrap: "wrap",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      gap: 10,
-                      padding: "10px 12px",
-                      borderRadius: 10,
-                      border: "1px solid var(--border)",
-                      background: "var(--bg)",
-                    }}
-                  >
-                    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-                      <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                        <strong>{brl(s.total)}</strong>
-                        <span className="badge ok">{PAYMENT_LABEL[s.payment]}</span>
-                        <span className="muted" style={{ fontSize: 13 }}>{data} · {hora}</span>
-                      </div>
-                      <div className="part-meta">
-                        {s.lines
-                          .map((l) => {
-                            const p = partsById.get(l.partId);
-                            return `${l.qty}x ${p ? p.name : l.partId}`;
-                          })
-                          .join(" · ")}
-                      </div>
-                    </div>
-                    <button
-                      className="btn"
-                      style={{ height: 36, padding: "0 12px", fontSize: 13, borderColor: "var(--out-fg)", color: "var(--out-fg)" }}
-                      onClick={() => handleCancelSale(s.id, s.total)}
-                    >
-                      Cancelar venda
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          )
-        )}
-      </section>
-
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="application/json,.json"
-        style={{ display: "none" }}
-        onChange={handleImportFile}
-      />
-
-      <details className="options">
-        <summary>⋯ Opções de backup</summary>
-        <button className="btn" onClick={handleExportBackup}>Exportar backup</button>
-        <button className="btn" onClick={() => fileInputRef.current?.click()}>Importar backup</button>
-      </details>
-    </>
-  );
-}
 </file>
 
 <file path="src/screens/Balcao.tsx">
@@ -2317,163 +2104,111 @@ export function Balcao() {
 }
 </file>
 
-<file path="src/App.tsx">
-import {useEffect, useState, useSyncExternalStore } from "react";
-import { Balcao } from "./screens/Balcao";
-import { Contar } from "./screens/Contar";
-import { Estoque } from "./screens/Estoque";
-import { supabase, supabaseEnabled } from "./supabase";
-import { getStatus, onStatus, syncNow } from "./data/sync";
-import { Painel } from "./screens/Painel";
-import { LoginScreen } from "./screens/Login";
-import { Logo } from "./Logo";
-import { Icon } from "./ui";
+<file path="src/screens/Estoque.tsx">
+import { useMemo, useRef, useState } from "react";
+import { searchParts } from "../domain/search";
+import { stockLevel } from "../domain/stock";
+import type { Part } from "../domain/types";
+import { actions, useAppState } from "../store";
+import { Icon } from "../ui";
+import { ChegouMercadoria } from "./ChegouMercadoria";
+import { FormPeca } from "./FormPeca";
+import { ListaPecas } from "./ListaPecas";
 
-const ROUTES = [
-  { id: "painel", label: "Painel", icon: <Icon.Box /> },
-  { id: "balcao", label: "Balcão", icon: <Icon.Cart /> },
-  { id: "estoque", label: "Estoque", icon: <Icon.Box /> },
-  { id: "contar", label: "Conferir", icon: <Icon.Scan /> },
-] as const;
-type RouteId = (typeof ROUTES)[number]["id"];
+type Filtro = "todas" | "low" | "out";
 
-const fromHash = (): RouteId => {
-  const h = window.location.hash.replace("#/", "");
-  return ROUTES.some((r) => r.id === h) ? (h as RouteId) : "balcao";
-};
+export function Estoque() {
+  const { parts, sales, movements } = useAppState();
+  const [filtro, setFiltro] = useState<Filtro>("todas");
+  const [busca, setBusca] = useState("");
+  const [form, setForm] = useState<Part | "nova" | null>(null);
+  const [entrada, setEntrada] = useState(false);
+  const [aviso, setAviso] = useState("");
+  const arquivo = useRef<HTMLInputElement>(null);
 
-function useOnline() {
-  const [online, setOnline] = useState(navigator.onLine);
-  useEffect(() => {
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
-    window.addEventListener("online", on);
-    window.addEventListener("offline", off);
-    return () => {
-      window.removeEventListener("online", on);
-      window.removeEventListener("offline", off);
-    };
-  }, []);
-  return online;
-}
+  const avisar = (msg: string) => {
+    setAviso(msg);
+    window.setTimeout(() => setAviso(""), 2500);
+  };
+  const baixo = parts.filter((p) => stockLevel(p) === "low").length;
+  const falta = parts.filter((p) => stockLevel(p) === "out").length;
 
-export function App() {
-  const [route, setRoute] = useState<RouteId>(fromHash);
-  const online = useOnline();
-  const sync = useSyncExternalStore(onStatus, getStatus);
-  const [authChecked, setAuthChecked] = useState(!supabaseEnabled);
-  const [authenticated, setAuthenticated] = useState(!supabaseEnabled);
+  const rows = useMemo(
+    () =>
+      searchParts(parts, busca, { limit: 500 })
+        .map((h) => h.part)
+        .filter((p) => filtro === "todas" || stockLevel(p) === filtro)
+        .sort((a, b) => a.name.localeCompare(b.name, "pt-BR")),
+    [parts, busca, filtro],
+  );
 
-  useEffect(() => {
-    const onHash = () => setRoute(fromHash());
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, []);
+  const excluir = (p: Part) => {
+    if (!confirm(`Excluir "${p.name}" do estoque?`)) return;
+    actions.deletePart(p.id);
+    avisar("Peça excluída");
+  };
 
-  useEffect(() => {
-    if (!supabaseEnabled || !supabase) {
-      setAuthenticated(true);
-      setAuthChecked(true);
-      return;
+  const exportar = () => {
+    const blob = new Blob([JSON.stringify({ parts, sales, movements }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  const importar = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      actions.importBackup(await file.text());
+      avisar("Backup restaurado");
+    } catch (err) {
+      avisar(err instanceof Error ? err.message : "Backup inválido");
     }
-
-    let active = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (!active) return;
-      setAuthenticated(Boolean(data.session));
-      setAuthChecked(true);
-    });
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!active) return;
-      setAuthenticated(Boolean(session));
-      setAuthChecked(true);
-    });
-
-    return () => {
-      active = false;
-      listener.subscription.unsubscribe();
-    };
-  }, []);
-
-  // Envia a fila e busca a nuvem ao entrar, ao voltar para o app e a cada 10 segundos
-  useEffect(() => {
-    if (!supabaseEnabled || !authenticated) return;
-    const sync = () => {
-      if (document.visibilityState === "visible") void syncNow();
-    };
-    sync();
-    const timer = window.setInterval(sync, 10000);
-    window.addEventListener("online", sync);
-    document.addEventListener("visibilitychange", sync);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("online", sync);
-      document.removeEventListener("visibilitychange", sync);
-    };
-  }, [authenticated]);
-
-  async function handleLogout() {
-    if (!supabase) return;
-    await supabase.auth.signOut();
-  }
-
-  if (!authChecked) {
-    return (
-      <div className="app">
-        <header className="topbar">
-          <div className="brand">
-            <Logo height={46} />
-          </div>
-        </header>
-        <main className="page">Carregando sessão...</main>
-      </div>
-    );
-  }
-
-  if (supabaseEnabled && !authenticated) {
-    return <LoginScreen onSuccess={() => setAuthenticated(true)} />;
-  }
+  };
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <Logo height={46} />
+    <>
+      <div className="topo-tela">
+        <h1 className="title">Estoque</h1>
+        <div className="acoes">
+          <button className="btn" onClick={() => setEntrada(true)} disabled={parts.length === 0}>Chegou mercadoria</button>
+          <button className="pill" onClick={() => setForm("nova")}>+ Nova peça</button>
         </div>
-        <nav className="nav" aria-label="Principal">
-          {ROUTES.map((r) => (
-            <a key={r.id} href={`#/${r.id}`} aria-current={route === r.id ? "page" : undefined}>
-              {r.icon}
-              {r.label}
-            </a>
-          ))}
-        </nav>
-        <div className="status" role="status">
-          <span className={online && !sync.error ? "dot" : "dot off"} />
-          <span title={sync.error ?? undefined}>
-            {!online
-              ? `Offline · ${sync.pending} para enviar`
-              : sync.error
-                ? `Erro ao sincronizar: ${sync.error}`
-                : sync.pending
-                  ? `Enviando ${sync.pending}...`
-                  : "Sincronizado"}
-          </span>
-          {supabaseEnabled && (
-            <button type="button" className="sair" onClick={handleLogout}>
-              Sair
-            </button>
-          )}
+      </div>
+
+      <section className="stack busca-card">
+        <div className="busca-top">
+          <div className="search">
+            <Icon.Search />
+            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar peça" aria-label="Buscar peça" />
+          </div>
         </div>
-      </header>
-      <main className="page">
-        {route === "painel" && <Painel />}
-        {route === "balcao" && <Balcao />}
-        {route === "estoque" && <Estoque />}
-        {route === "contar" && <Contar />}
-      </main>
-    </div>
+        <div className="chips">
+          <button className="chip" aria-pressed={filtro === "todas"} onClick={() => setFiltro("todas")}>Todas {parts.length}</button>
+          <button className="chip" aria-pressed={filtro === "low"} onClick={() => setFiltro("low")}>Acabando {baixo}</button>
+          <button className="chip" aria-pressed={filtro === "out"} onClick={() => setFiltro("out")}>Em falta {falta}</button>
+        </div>
+        {rows.length === 0 ? (
+          <p className="empty">{parts.length === 0 ? "Toque em + Nova peça" : "Nada encontrado"}</p>
+        ) : (
+          <ListaPecas rows={rows} onEdit={(p) => setForm(p)} onDelete={excluir} />
+        )}
+      </section>
+
+      <details className="options">
+        <summary>⋯ Backup</summary>
+        <button className="btn" onClick={exportar}>Salvar cópia</button>
+        <button className="btn" onClick={() => arquivo.current?.click()}>Restaurar cópia</button>
+        <input ref={arquivo} type="file" accept="application/json" hidden onChange={importar} />
+      </details>
+
+      {form && <FormPeca part={form === "nova" ? undefined : form} onClose={() => setForm(null)} onSaved={avisar} />}
+      {entrada && <ChegouMercadoria parts={parts} onClose={() => setEntrada(false)} onDone={avisar} />}
+      {aviso && <div className="toast">{aviso}</div>}
+    </>
   );
 }
 </file>
@@ -2687,9 +2422,9 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 
 tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 
 /* Paleta: azul-noite e verde-petróleo */
-:root { --primary: #14213d; --accent: #0f766e; --on-accent: #ffffff; --bg: #f4f6fa; --border: #e3e8f0; --header-fg: #cbd5e6; }
+:root { --primary: #1c1917; --accent: #c2410c; --on-accent: #ffffff; --bg: #f6f5f2; --border: #e7e2dc; --header-fg: #d6d3d1; }
 @media (prefers-color-scheme: dark) {
-  :root { --primary: #0b1224; --accent: #14857b; --bg: #0f1522; --surface: #182133; --border: #2a364d; }
+  :root { --primary: #141210; --accent: #ea580c; --bg: #171412; --surface: #211d1a; --border: #3a332d; }
 }
 
 /* Confirmação de venda */
@@ -2716,13 +2451,13 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); 
 
 /* Topo, fontes e tabelas */
 :root { --font: "Manrope", Inter, system-ui, -apple-system, "Segoe UI", sans-serif; --serif: "Fraunces", Georgia, serif; }
-.topbar { position: sticky; top: 0; z-index: 20; background: linear-gradient(135deg, #0a1020, #16254a);
+.topbar { position: sticky; top: 0; z-index: 20; background: linear-gradient(135deg, #141210, #292524);
   border-bottom: 1px solid rgba(255,255,255,.08); box-shadow: 0 8px 24px -12px rgba(0,0,0,.5); }
 .brand { gap: 12px; }
 .brand-name { font-family: var(--serif); font-size: 22px; font-weight: 600; letter-spacing: -.01em; line-height: 1; color: #fff; }
-.brand-name em { display: block; margin-top: 3px; font: 700 10px var(--font); letter-spacing: .38em; text-transform: uppercase; color: #5eead4; }
+.brand-name em { display: block; margin-top: 3px; font: 700 10px var(--font); letter-spacing: .38em; text-transform: uppercase; color: #fdba74; }
 .nav a { border-radius: 999px; padding: 8px 16px; }
-.nav a[aria-current="page"] { background: rgba(94,234,212,.16); color: #5eead4; box-shadow: inset 0 0 0 1px rgba(94,234,212,.4); }
+.nav a[aria-current="page"] { background: rgba(253,186,116,.16); color: #fdba74; box-shadow: inset 0 0 0 1px rgba(253,186,116,.4); }
 .status { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.1); }
 .sair { margin-left: 8px; padding: 4px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.25); background: transparent; color: inherit; cursor: pointer; font-size: 12px; }
 .sair:hover { background: rgba(255,255,255,.1); }
@@ -2741,8 +2476,8 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); 
 .cart { position: sticky; top: 84px; }
 
 /* Planilha */
-.planilha { --grid: #c5cfdf; border: 1px solid var(--grid); background: var(--surface); font-variant-numeric: tabular-nums; }
-@media (prefers-color-scheme: dark) { .planilha { --grid: #3a4864; } }
+.planilha { --grid: #d9d2c9; border: 1px solid var(--grid); background: var(--surface); font-variant-numeric: tabular-nums; }
+@media (prefers-color-scheme: dark) { .planilha { --grid: #4a4038; } }
 .busca-card .planilha { border-width: 1px 0 0; }
 .pl-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 110px 90px 120px 150px; border-bottom: 1px solid var(--grid); }
 .pl-row:last-child { border-bottom: 0; }
@@ -2794,6 +2529,199 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); 
 
 /* A página não "estica" além do conteúdo ao arrastar */
 html, body { overscroll-behavior: none; }
+
+/* Telas de formulário e vendas */
+.topo-tela { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.topo-tela .acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.topo-tela .btn, .topo-tela .pill { min-height: 44px; }
+.campo-form { display: grid; gap: 4px; margin-top: 10px; }
+.campo-form span { color: var(--text-2); font-size: 13px; font-weight: 600; }
+.campo-form input, .campo-form select { height: 46px; padding: 0 12px; font-size: 16px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; color: var(--text); }
+.duas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mais { margin-top: 12px; }
+.mais summary { cursor: pointer; color: var(--accent); font-weight: 700; padding: 6px 0; }
+.venda p.alerta { color: var(--out-fg); font-weight: 700; margin: 10px 0 0; }
+.stepper { display: flex; align-items: center; justify-content: center; gap: 24px; margin: 16px 0 4px; }
+.stepper button { width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--border); background: var(--bg); font-size: 26px; }
+.stepper b { font-size: 32px; min-width: 56px; text-align: center; }
+.planilha.vendas .pl-row { grid-template-columns: 110px minmax(0, 1fr) 100px 110px 56px; }
+.planilha.vendas .pl-nome strong { font-weight: 500; font-size: 14px; }
+@media (max-width: 700px) {
+  .planilha.vendas .pl-row { grid-template-columns: 62px minmax(0, 1fr) 84px 46px; }
+  .planilha.vendas .pl-row > :nth-child(3) { display: none; }
+}
+</file>
+
+<file path="src/App.tsx">
+import {useEffect, useState, useSyncExternalStore } from "react";
+import { Balcao } from "./screens/Balcao";
+import { Contar } from "./screens/Contar";
+import { Estoque } from "./screens/Estoque";
+import { supabase, supabaseEnabled } from "./supabase";
+import { getStatus, onStatus, syncNow } from "./data/sync";
+import { Painel } from "./screens/Painel";
+import { Vendas } from "./screens/Vendas";
+import { LoginScreen } from "./screens/Login";
+import { Logo } from "./Logo";
+import { loja } from "./loja";
+import { Icon } from "./ui";
+
+const ROUTES = [
+  { id: "balcao", label: "Balcão", icon: <Icon.Cart /> },
+  { id: "estoque", label: "Estoque", icon: <Icon.Box /> },
+  { id: "vendas", label: "Vendas", icon: <Icon.Receipt /> },
+  { id: "painel", label: "Painel", icon: <Icon.Chart /> },
+  { id: "contar", label: "Conferir", icon: <Icon.Scan /> },
+] as const;
+type RouteId = (typeof ROUTES)[number]["id"];
+
+const fromHash = (): RouteId => {
+  const h = window.location.hash.replace("#/", "");
+  return ROUTES.some((r) => r.id === h) ? (h as RouteId) : "balcao";
+};
+
+function useOnline() {
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+    };
+  }, []);
+  return online;
+}
+
+export function App() {
+  const [route, setRoute] = useState<RouteId>(fromHash);
+  const online = useOnline();
+  const sync = useSyncExternalStore(onStatus, getStatus);
+  const [authChecked, setAuthChecked] = useState(!supabaseEnabled);
+  const [authenticated, setAuthenticated] = useState(!supabaseEnabled);
+
+  useEffect(() => {
+    document.title = loja.nome;
+    // o app sempre abre no Balcão, onde a loja vende
+    if (window.location.hash !== "#/balcao") window.history.replaceState(null, "", "#/balcao");
+    setRoute("balcao");
+  }, []);
+
+  useEffect(() => {
+    const onHash = () => setRoute(fromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  useEffect(() => {
+    if (!supabaseEnabled || !supabase) {
+      setAuthenticated(true);
+      setAuthChecked(true);
+      return;
+    }
+
+    let active = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      setAuthenticated(Boolean(data.session));
+      setAuthChecked(true);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      setAuthenticated(Boolean(session));
+      setAuthChecked(true);
+    });
+
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  // Envia a fila e busca a nuvem ao entrar, ao voltar para o app e a cada 10 segundos
+  useEffect(() => {
+    if (!supabaseEnabled || !authenticated) return;
+    const sync = () => {
+      if (document.visibilityState === "visible") void syncNow();
+    };
+    sync();
+    const timer = window.setInterval(sync, 10000);
+    window.addEventListener("online", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("online", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [authenticated]);
+
+  async function handleLogout() {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+  }
+
+  if (!authChecked) {
+    return (
+      <div className="app">
+        <header className="topbar">
+          <div className="brand">
+            <Logo height={46} />
+          </div>
+        </header>
+        <main className="page">Carregando sessão...</main>
+      </div>
+    );
+  }
+
+  if (supabaseEnabled && !authenticated) {
+    return <LoginScreen onSuccess={() => setAuthenticated(true)} />;
+  }
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <Logo height={46} />
+        </div>
+        <nav className="nav" aria-label="Principal">
+          {ROUTES.map((r) => (
+            <a key={r.id} href={`#/${r.id}`} aria-current={route === r.id ? "page" : undefined}>
+              {r.icon}
+              {r.label}
+            </a>
+          ))}
+        </nav>
+        <div className="status" role="status">
+          <span className={online && !sync.error ? "dot" : "dot off"} />
+          <span title={sync.error ?? undefined}>
+            {!online
+              ? `Offline · ${sync.pending} para enviar`
+              : sync.error
+                ? `Erro ao sincronizar: ${sync.error}`
+                : sync.pending
+                  ? `Enviando ${sync.pending}...`
+                  : "Sincronizado"}
+          </span>
+          {supabaseEnabled && (
+            <button type="button" className="sair" onClick={handleLogout}>
+              Sair
+            </button>
+          )}
+        </div>
+      </header>
+      <main className="page">
+        {route === "vendas" && <Vendas />}
+        {route === "painel" && <Painel />}
+        {route === "balcao" && <Balcao />}
+        {route === "estoque" && <Estoque />}
+        {route === "contar" && <Contar />}
+      </main>
+    </div>
+  );
+}
 </file>
 
 <file path="src/store.ts">
