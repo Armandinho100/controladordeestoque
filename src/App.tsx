@@ -5,6 +5,7 @@ import { Estoque } from "./screens/Estoque";
 import { supabase, supabaseEnabled } from "./supabase";
 import { getStatus, onStatus, syncNow } from "./data/sync";
 import { Painel } from "./screens/Painel";
+import { Vendas } from "./screens/Vendas";
 import { LoginScreen } from "./screens/Login";
 import { Logo } from "./Logo";
 import { loja } from "./loja";
@@ -13,6 +14,7 @@ import { Icon } from "./ui";
 const ROUTES = [
   { id: "balcao", label: "Balcão", icon: <Icon.Cart /> },
   { id: "estoque", label: "Estoque", icon: <Icon.Box /> },
+  { id: "vendas", label: "Vendas", icon: <Icon.Receipt /> },
   { id: "painel", label: "Painel", icon: <Icon.Chart /> },
   { id: "contar", label: "Conferir", icon: <Icon.Scan /> },
 ] as const;
@@ -156,6 +158,7 @@ export function App() {
         </div>
       </header>
       <main className="page">
+        {route === "vendas" && <Vendas />}
         {route === "painel" && <Painel />}
         {route === "balcao" && <Balcao />}
         {route === "estoque" && <Estoque />}

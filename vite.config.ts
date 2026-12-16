@@ -14,7 +14,7 @@ export default defineConfig({
         short_name: loja.nome,
         description: loja.descricao,
         lang: "pt-BR",
-        theme_color: "#0a1020",
+        theme_color: "#141210",
         background_color: "#F5F6F7",
         display: "standalone",
         start_url: "/#/balcao",

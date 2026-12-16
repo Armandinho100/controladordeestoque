@@ -206,9 +206,9 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 
 tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); }
 
 /* Paleta: azul-noite e verde-petróleo */
-:root { --primary: #14213d; --accent: #0f766e; --on-accent: #ffffff; --bg: #f4f6fa; --border: #e3e8f0; --header-fg: #cbd5e6; }
+:root { --primary: #1c1917; --accent: #c2410c; --on-accent: #ffffff; --bg: #f6f5f2; --border: #e7e2dc; --header-fg: #d6d3d1; }
 @media (prefers-color-scheme: dark) {
-  :root { --primary: #0b1224; --accent: #14857b; --bg: #0f1522; --surface: #182133; --border: #2a364d; }
+  :root { --primary: #141210; --accent: #ea580c; --bg: #171412; --surface: #211d1a; --border: #3a332d; }
 }
 
 /* Confirmação de venda */
@@ -235,13 +235,13 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); 
 
 /* Topo, fontes e tabelas */
 :root { --font: "Manrope", Inter, system-ui, -apple-system, "Segoe UI", sans-serif; --serif: "Fraunces", Georgia, serif; }
-.topbar { position: sticky; top: 0; z-index: 20; background: linear-gradient(135deg, #0a1020, #16254a);
+.topbar { position: sticky; top: 0; z-index: 20; background: linear-gradient(135deg, #141210, #292524);
   border-bottom: 1px solid rgba(255,255,255,.08); box-shadow: 0 8px 24px -12px rgba(0,0,0,.5); }
 .brand { gap: 12px; }
 .brand-name { font-family: var(--serif); font-size: 22px; font-weight: 600; letter-spacing: -.01em; line-height: 1; color: #fff; }
-.brand-name em { display: block; margin-top: 3px; font: 700 10px var(--font); letter-spacing: .38em; text-transform: uppercase; color: #5eead4; }
+.brand-name em { display: block; margin-top: 3px; font: 700 10px var(--font); letter-spacing: .38em; text-transform: uppercase; color: #fdba74; }
 .nav a { border-radius: 999px; padding: 8px 16px; }
-.nav a[aria-current="page"] { background: rgba(94,234,212,.16); color: #5eead4; box-shadow: inset 0 0 0 1px rgba(94,234,212,.4); }
+.nav a[aria-current="page"] { background: rgba(253,186,116,.16); color: #fdba74; box-shadow: inset 0 0 0 1px rgba(253,186,116,.4); }
 .status { background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.1); }
 .sair { margin-left: 8px; padding: 4px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.25); background: transparent; color: inherit; cursor: pointer; font-size: 12px; }
 .sair:hover { background: rgba(255,255,255,.1); }
@@ -260,8 +260,8 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); 
 .cart { position: sticky; top: 84px; }
 
 /* Planilha */
-.planilha { --grid: #c5cfdf; border: 1px solid var(--grid); background: var(--surface); font-variant-numeric: tabular-nums; }
-@media (prefers-color-scheme: dark) { .planilha { --grid: #3a4864; } }
+.planilha { --grid: #d9d2c9; border: 1px solid var(--grid); background: var(--surface); font-variant-numeric: tabular-nums; }
+@media (prefers-color-scheme: dark) { .planilha { --grid: #4a4038; } }
 .busca-card .planilha { border-width: 1px 0 0; }
 .pl-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 110px 90px 120px 150px; border-bottom: 1px solid var(--grid); }
 .pl-row:last-child { border-bottom: 0; }
@@ -313,3 +313,24 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); 
 
 /* A página não "estica" além do conteúdo ao arrastar */
 html, body { overscroll-behavior: none; }
+
+/* Telas de formulário e vendas */
+.topo-tela { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.topo-tela .acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.topo-tela .btn, .topo-tela .pill { min-height: 44px; }
+.campo-form { display: grid; gap: 4px; margin-top: 10px; }
+.campo-form span { color: var(--text-2); font-size: 13px; font-weight: 600; }
+.campo-form input, .campo-form select { height: 46px; padding: 0 12px; font-size: 16px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; color: var(--text); }
+.duas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mais { margin-top: 12px; }
+.mais summary { cursor: pointer; color: var(--accent); font-weight: 700; padding: 6px 0; }
+.venda p.alerta { color: var(--out-fg); font-weight: 700; margin: 10px 0 0; }
+.stepper { display: flex; align-items: center; justify-content: center; gap: 24px; margin: 16px 0 4px; }
+.stepper button { width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--border); background: var(--bg); font-size: 26px; }
+.stepper b { font-size: 32px; min-width: 56px; text-align: center; }
+.planilha.vendas .pl-row { grid-template-columns: 110px minmax(0, 1fr) 100px 110px 56px; }
+.planilha.vendas .pl-nome strong { font-weight: 500; font-size: 14px; }
+@media (max-width: 700px) {
+  .planilha.vendas .pl-row { grid-template-columns: 62px minmax(0, 1fr) 84px 46px; }
+  .planilha.vendas .pl-row > :nth-child(3) { display: none; }
+}
