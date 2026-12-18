@@ -82,10 +82,12 @@ src/
 .gitignore
 adrian_motos_logo_4.png
 index.html
+LEIA-ME.txt
 package.json
 README.md
 ryan_motos_logo_4.png
 supabase-confianca.sql
+supabase-product-images.sql
 supabase-schema.txt
 tsconfig.json
 vite.config.ts
@@ -93,149 +95,6 @@ vite.config.ts
 
 <files>
 This section contains the contents of the repository's files.
-
-<file path="src/data/sync.ts">
-// Sincronização com o Supabase: fila offline e leitura da nuvem.
-// Regra principal: o saldo (stock) é calculado pelo banco a partir das movimentações.
-import { supabase } from "../supabase";
-import type { Movement, Part, Sale } from "../domain/types";
-
-export interface Data { parts: Part[]; sales: Sale[]; movements: Movement[] }
-type Table = "parts" | "sales" | "movements";
-type Op =
-  | { kind: "upsert"; table: Table; rows: object[] }
-  | { kind: "delete"; table: Table; id?: string };
-
-const QUEUE = "autopecas:fila";
-const SYNCED = "autopecas:sincronizado";
-const BACKUP = "autopecas:backup-antes-sync";
-
-const read = (): Op[] => {
-  try { return JSON.parse(localStorage.getItem(QUEUE) ?? "[]") as Op[]; } catch { return []; }
-};
-let queue = read();
-let version = 0;
-let error: string | null = null;
-let status: { pending: number; error: string | null } = { pending: queue.length, error };
-const listeners = new Set<() => void>();
-
-function save() {
-  try { localStorage.setItem(QUEUE, JSON.stringify(queue)); } catch { /* segue em memória */ }
-  status = { pending: queue.length, error };
-  listeners.forEach((l) => l());
-}
-export const getStatus = () => status;
-export const onStatus = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
-
-export const partRow = (p: Part, withStock = false) => ({
-  id: p.id, sku: p.sku, name: p.name, brand: p.brand, oem: p.oem ?? [], barcode: p.barcode ?? null,
-  shelf: p.shelf, cost: p.cost, price: p.price, min_stock: p.minStock,
-  applications: p.applications ?? [], equivalent_ids: p.equivalentIds ?? [],
-  updated_at: new Date().toISOString(),
-  ...(withStock ? { stock: p.stock } : {}),
-});
-export const saleRow = (s: Sale) => ({ id: s.id, at: s.at, payment: s.payment, lines: s.lines, total: s.total });
-export const movementRow = (m: Movement) => ({
-  id: m.id, at: m.at, part_id: m.partId, delta: m.delta, reason: m.reason, ref: m.ref ?? null,
-});
-
-export const upsert = (table: Table, rows: object[]): Op => ({ kind: "upsert", table, rows });
-export const remove = (table: Table, id?: string): Op => ({ kind: "delete", table, id });
-
-export function enqueue(...ops: Op[]) {
-  if (!supabase) return;
-  queue.push(...ops.filter((o) => o.kind === "delete" || o.rows.length > 0));
-  version++;
-  save();
-  void flush();
-}
-
-/** Envio completo (backup ou primeira carga): movimentos antes, para o saldo não somar duas vezes. */
-export const fullUpload = (d: Data) =>
-  enqueue(
-    upsert("movements", d.movements.map(movementRow)),
-    upsert("sales", d.sales.map(saleRow)),
-    upsert("parts", d.parts.map((p) => partRow(p, true))),
-  );
-
-let flushing: Promise<void> | null = null;
-export function flush(): Promise<void> {
-  flushing ??= (async () => {
-    const db = supabase;
-    if (!db || !navigator.onLine) return;
-    const { data } = await db.auth.getSession();
-    if (!data.session) return;
-    while (queue.length > 0) {
-      const op = queue[0];
-      const res = op.kind === "upsert"
-        // movimentações repetidas são ignoradas: reenviar nunca baixa o estoque duas vezes
-        ? await db.from(op.table).upsert(op.rows, { onConflict: "id", ignoreDuplicates: op.table === "movements" })
-        : op.id
-          ? await db.from(op.table).delete().eq("id", op.id)
-          : await db.from(op.table).delete().neq("id", "");
-      if (res.error) { error = res.error.message; break; }
-      error = null;
-      queue.shift();
-      save();
-    }
-    save();
-  })().finally(() => { flushing = null; });
-  return flushing;
-}
-
-async function fetchAll(table: Table, order: string, asc: boolean, max: number) {
-  const rows: any[] = [];
-  for (let from = 0; from < max; from += 1000) {
-    const { data, error: e } = await supabase!.from(table).select("*")
-      .order(order, { ascending: asc }).order("id").range(from, from + 999);
-    if (e) throw e;
-    rows.push(...data);
-    if (data.length < 1000) break;
-  }
-  return rows;
-}
-
-let local: () => Data;
-let replace: (d: Data) => void;
-export function configureSync(get: () => Data, set: (d: Data) => void) { local = get; replace = set; }
-
-export async function syncNow() {
-  if (!supabase || !navigator.onLine) return;
-  const { data } = await supabase.auth.getSession();
-  if (!data.session) return;
-  await flush();
-  if (queue.length > 0) return; // nunca sobrescreve o que ainda não foi enviado
-  const seen = version;
-  try {
-    const [p, s, m] = await Promise.all([
-      fetchAll("parts", "name", true, 20000),
-      fetchAll("sales", "at", false, 5000),
-      fetchAll("movements", "at", false, 5000),
-    ]);
-    if (seen !== version) return;
-    const first = !localStorage.getItem(SYNCED);
-    if (first) localStorage.setItem(BACKUP, JSON.stringify(local()));
-    localStorage.setItem(SYNCED, "1");
-    if (first && p.length === 0 && local().parts.length > 0) return fullUpload(local());
-    replace({
-      parts: p.map((r) => ({
-        id: r.id, sku: r.sku, name: r.name, brand: r.brand, oem: r.oem ?? [], barcode: r.barcode ?? undefined,
-        shelf: r.shelf, cost: Number(r.cost), price: Number(r.price), stock: r.stock, minStock: r.min_stock,
-        applications: r.applications ?? [], equivalentIds: r.equivalent_ids ?? [],
-      })),
-      sales: s.map((r) => ({ id: r.id, at: r.at, payment: r.payment, lines: r.lines ?? [], total: Number(r.total) })),
-      movements: m.map((r) => ({
-        id: r.id, at: r.at, partId: r.part_id, delta: r.delta, reason: r.reason, ref: r.ref ?? undefined,
-      })),
-    });
-    error = null;
-    save();
-  } catch (e) {
-    error = (e as { message?: string }).message ?? "Falha ao ler a nuvem";
-    save();
-  }
-}
-</file>
 
 <file path="src/domain/companions.test.ts">
 import { describe, expect, it } from "vitest";
@@ -608,67 +467,6 @@ describe("marginPct", () => {
 });
 </file>
 
-<file path="src/domain/types.ts">
-export interface Vehicle {
-  make: string;
-  model: string;
-  /** Motor ou versão, ex.: "1.0". */
-  engine?: string;
-  yearFrom: number;
-  yearTo: number;
-}
-
-export interface Part {
-  id: string;
-  /** Código interno da loja. */
-  sku: string;
-  name: string;
-  brand: string;
-  /** Códigos OEM e de fabricante equivalentes. */
-  oem: string[];
-  barcode?: string;
-  /** Local físico, ex.: "C3-P2". */
-  shelf: string;
-  cost: number;
-  price: number;
-  stock: number;
-  /** Abaixo ou igual a este saldo o item aparece como "baixo". */
-  minStock: number;
-  applications: Vehicle[];
-  /** Peças que podem substituir esta quando faltar. */
-  equivalentIds: string[];
-}
-
-export type StockLevel = "ok" | "low" | "out";
-
-export type PaymentMethod = "dinheiro" | "pix" | "cartao";
-
-export interface SaleLine {
-  partId: string;
-  qty: number;
-  unitPrice: number;
-  unitCost: number;
-}
-
-export interface Sale {
-  id: string;
-  at: string;
-  payment: PaymentMethod;
-  lines: SaleLine[];
-  total: number;
-}
-
-export interface Movement {
-  id: string;
-  at: string;
-  partId: string;
-  /** Negativo = saída, positivo = entrada. */
-  delta: number;
-  reason: "venda" | "entrada" | "inventario";
-  ref?: string;
-}
-</file>
-
 <file path="src/screens/ChegouMercadoria.tsx">
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Part } from "../domain/types";
@@ -798,81 +596,6 @@ export function ConfirmarVenda({ lines, payment, onConfirm, onClose }: {
 }
 </file>
 
-<file path="src/screens/FormPeca.tsx">
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
-import type { Part } from "../domain/types";
-import { actions } from "../store";
-
-const num = (v: string) => Number(v.replace(",", ".")) || 0;
-const motos = (p?: Part) => p?.applications.map((a) => [a.make, a.model].filter(Boolean).join(" ")).join(", ") ?? "";
-
-/** Cadastro e edição de peça: só o essencial à vista, o resto em "Mais detalhes". */
-export function FormPeca({ part, onClose, onSaved }: {
-  part?: Part;
-  onClose: () => void;
-  onSaved: (msg: string) => void;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { ref.current?.showModal(); }, []);
-  const [f, setF] = useState({
-    name: part?.name ?? "", sku: part?.sku ?? "", price: part ? String(part.price) : "", stock: part ? String(part.stock) : "1",
-    brand: part?.brand ?? "", shelf: part?.shelf ?? "", cost: part ? String(part.cost) : "", min: part ? String(part.minStock) : "2",
-    barcode: "", motos: motos(part),
-  });
-  const [erro, setErro] = useState("");
-  const set = (k: keyof typeof f) => (e: ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    try {
-      const base = {
-        name: f.name, sku: f.sku, brand: f.brand, shelf: f.shelf, cost: num(f.cost), price: num(f.price),
-        stock: Math.max(0, parseInt(f.stock, 10) || 0), minStock: Math.max(0, parseInt(f.min, 10) || 0),
-        applicationText: f.motos,
-      };
-      const saved = part ? actions.updatePart(part.id, base) : actions.addPart({ ...base, barcode: f.barcode });
-      onSaved(`${saved.name} salva`);
-      onClose();
-    } catch (err) {
-      setErro(err instanceof Error ? err.message : "Não foi possível salvar");
-    }
-  };
-
-  const campo = (k: keyof typeof f, label: string, extra: object = {}) => (
-    <label className="campo-form">
-      <span>{label}</span>
-      <input value={f[k]} onChange={set(k)} {...extra} />
-    </label>
-  );
-
-  return (
-    <dialog ref={ref} className="venda" onClose={onClose}>
-      <form onSubmit={submit}>
-        <h2>{part ? "Editar peça" : "Nova peça"}</h2>
-        {campo("name", "Nome", { autoFocus: true, required: true })}
-        <div className="duas">
-          {campo("sku", "Código")}
-          {campo("price", "Preço R$", { inputMode: "decimal", required: true })}
-        </div>
-        {campo("stock", "Quantidade", { inputMode: "numeric" })}
-        <details className="mais">
-          <summary>Mais detalhes</summary>
-          <div className="duas">{campo("brand", "Marca")}{campo("shelf", "Local")}</div>
-          <div className="duas">{campo("cost", "Custo R$", { inputMode: "decimal" })}{campo("min", "Avisar abaixo de", { inputMode: "numeric" })}</div>
-          {!part && campo("barcode", "Código de barras")}
-          {campo("motos", "Serve em (motos)", { placeholder: "CG 160, Titan 150" })}
-        </details>
-        {erro && <p className="alerta">{erro}</p>}
-        <div className="acoes">
-          <button type="button" className="btn" onClick={onClose}>Cancelar</button>
-          <button type="submit" className="pill">Salvar</button>
-        </div>
-      </form>
-    </dialog>
-  );
-}
-</file>
-
 <file path="src/loja.ts">
 // Dados da loja. Para outro cliente: troque o nome e os arquivos public/logo.png e public/icon-*.png.
 export const loja = {
@@ -905,6 +628,27 @@ node_modules
 dist
 *.local
 .DS_Store
+</file>
+
+<file path="LEIA-ME.txt">
+# Atualização Adrian Motos — fotos dos produtos e tipografia
+
+Este ZIP é um **pacote de atualização** para aplicar por cima do projeto Adrian Motos existente. Ele contém apenas os arquivos alterados; não substitui o projeto completo, a logo, o `.env` ou as configurações locais.
+
+## Aplicação
+1. Extraia o ZIP diretamente na pasta raiz do projeto (a pasta que contém `package.json`) e aceite substituir os arquivos.
+2. No Supabase, abra SQL Editor, cole o conteúdo de `supabase-product-images.sql` e execute.
+3. Faça o build e publique com os comandos fornecidos na conversa.
+
+## O que muda
+- Campo opcional de foto no cadastro e edição, com prévia, troca e remoção.
+- Upload JPG/PNG/WebP até 5 MB para o bucket `product-images`.
+- Foto alinhada em miniatura uniforme usando `object-fit: contain`, sem cortar nem deformar.
+- URL da foto salva na coluna `parts.image_url`, sincronizada com o Supabase e mantida no armazenamento local.
+- Ajustes de tipografia, espaçamento e responsividade.
+
+## Observação de segurança
+O bucket é público somente para leitura das imagens. O envio exige sessão autenticada. Não exponha a chave `service_role` no frontend.
 </file>
 
 <file path="README.md">
@@ -960,6 +704,31 @@ src/styles.css  tokens da Paleta A
 3. Cadastro de peças e entrada de mercadoria (com importação de XML da NF-e).
 4. Leitura de código de barras pela câmera.
 5. Painel do dono e sugestão de compra.
+</file>
+
+<file path="supabase-product-images.sql">
+-- Adrian Motos: bucket público para exibir fotos dos produtos.
+-- Upload permitido somente para usuários autenticados.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('product-images', 'product-images', true, 5242880, array['image/jpeg','image/png','image/webp'])
+on conflict (id) do update set
+  public = excluded.public,
+  file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+ drop policy if exists "Fotos de produtos visíveis publicamente" on storage.objects;
+create policy "Fotos de produtos visíveis publicamente"
+on storage.objects for select
+to public
+using (bucket_id = 'product-images');
+
+drop policy if exists "Usuários autenticados enviam fotos de produtos" on storage.objects;
+create policy "Usuários autenticados enviam fotos de produtos"
+on storage.objects for insert
+to authenticated
+with check (bucket_id = 'product-images');
+
+alter table public.parts add column if not exists image_url text;
 </file>
 
 <file path="supabase-schema.txt">
@@ -1033,6 +802,149 @@ CREATE UNIQUE INDEX sales_pkey ON public.sales USING btree (id)
     "types": ["vite/client"]
   },
   "include": ["src", "vite.config.ts"]
+}
+</file>
+
+<file path="src/data/sync.ts">
+// Sincronização com o Supabase: fila offline e leitura da nuvem.
+// Regra principal: o saldo (stock) é calculado pelo banco a partir das movimentações.
+import { supabase } from "../supabase";
+import type { Movement, Part, Sale } from "../domain/types";
+
+export interface Data { parts: Part[]; sales: Sale[]; movements: Movement[] }
+type Table = "parts" | "sales" | "movements";
+type Op =
+  | { kind: "upsert"; table: Table; rows: object[] }
+  | { kind: "delete"; table: Table; id?: string };
+
+const QUEUE = "autopecas:fila";
+const SYNCED = "autopecas:sincronizado";
+const BACKUP = "autopecas:backup-antes-sync";
+
+const read = (): Op[] => {
+  try { return JSON.parse(localStorage.getItem(QUEUE) ?? "[]") as Op[]; } catch { return []; }
+};
+let queue = read();
+let version = 0;
+let error: string | null = null;
+let status: { pending: number; error: string | null } = { pending: queue.length, error };
+const listeners = new Set<() => void>();
+
+function save() {
+  try { localStorage.setItem(QUEUE, JSON.stringify(queue)); } catch { /* segue em memória */ }
+  status = { pending: queue.length, error };
+  listeners.forEach((l) => l());
+}
+export const getStatus = () => status;
+export const onStatus = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+
+export const partRow = (p: Part, withStock = false) => ({
+  id: p.id, sku: p.sku, name: p.name, brand: p.brand, oem: p.oem ?? [], barcode: p.barcode ?? null, image_url: p.imageUrl ?? null,
+  shelf: p.shelf, cost: p.cost, price: p.price, min_stock: p.minStock,
+  applications: p.applications ?? [], equivalent_ids: p.equivalentIds ?? [],
+  updated_at: new Date().toISOString(),
+  ...(withStock ? { stock: p.stock } : {}),
+});
+export const saleRow = (s: Sale) => ({ id: s.id, at: s.at, payment: s.payment, lines: s.lines, total: s.total });
+export const movementRow = (m: Movement) => ({
+  id: m.id, at: m.at, part_id: m.partId, delta: m.delta, reason: m.reason, ref: m.ref ?? null,
+});
+
+export const upsert = (table: Table, rows: object[]): Op => ({ kind: "upsert", table, rows });
+export const remove = (table: Table, id?: string): Op => ({ kind: "delete", table, id });
+
+export function enqueue(...ops: Op[]) {
+  if (!supabase) return;
+  queue.push(...ops.filter((o) => o.kind === "delete" || o.rows.length > 0));
+  version++;
+  save();
+  void flush();
+}
+
+/** Envio completo (backup ou primeira carga): movimentos antes, para o saldo não somar duas vezes. */
+export const fullUpload = (d: Data) =>
+  enqueue(
+    upsert("movements", d.movements.map(movementRow)),
+    upsert("sales", d.sales.map(saleRow)),
+    upsert("parts", d.parts.map((p) => partRow(p, true))),
+  );
+
+let flushing: Promise<void> | null = null;
+export function flush(): Promise<void> {
+  flushing ??= (async () => {
+    const db = supabase;
+    if (!db || !navigator.onLine) return;
+    const { data } = await db.auth.getSession();
+    if (!data.session) return;
+    while (queue.length > 0) {
+      const op = queue[0];
+      const res = op.kind === "upsert"
+        // movimentações repetidas são ignoradas: reenviar nunca baixa o estoque duas vezes
+        ? await db.from(op.table).upsert(op.rows, { onConflict: "id", ignoreDuplicates: op.table === "movements" })
+        : op.id
+          ? await db.from(op.table).delete().eq("id", op.id)
+          : await db.from(op.table).delete().neq("id", "");
+      if (res.error) { error = res.error.message; break; }
+      error = null;
+      queue.shift();
+      save();
+    }
+    save();
+  })().finally(() => { flushing = null; });
+  return flushing;
+}
+
+async function fetchAll(table: Table, order: string, asc: boolean, max: number) {
+  const rows: any[] = [];
+  for (let from = 0; from < max; from += 1000) {
+    const { data, error: e } = await supabase!.from(table).select("*")
+      .order(order, { ascending: asc }).order("id").range(from, from + 999);
+    if (e) throw e;
+    rows.push(...data);
+    if (data.length < 1000) break;
+  }
+  return rows;
+}
+
+let local: () => Data;
+let replace: (d: Data) => void;
+export function configureSync(get: () => Data, set: (d: Data) => void) { local = get; replace = set; }
+
+export async function syncNow() {
+  if (!supabase || !navigator.onLine) return;
+  const { data } = await supabase.auth.getSession();
+  if (!data.session) return;
+  await flush();
+  if (queue.length > 0) return; // nunca sobrescreve o que ainda não foi enviado
+  const seen = version;
+  try {
+    const [p, s, m] = await Promise.all([
+      fetchAll("parts", "name", true, 20000),
+      fetchAll("sales", "at", false, 5000),
+      fetchAll("movements", "at", false, 5000),
+    ]);
+    if (seen !== version) return;
+    const first = !localStorage.getItem(SYNCED);
+    if (first) localStorage.setItem(BACKUP, JSON.stringify(local()));
+    localStorage.setItem(SYNCED, "1");
+    if (first && p.length === 0 && local().parts.length > 0) return fullUpload(local());
+    replace({
+      parts: p.map((r) => ({
+        id: r.id, sku: r.sku, name: r.name, brand: r.brand, oem: r.oem ?? [], barcode: r.barcode ?? undefined,
+        shelf: r.shelf, cost: Number(r.cost), price: Number(r.price), stock: r.stock, minStock: r.min_stock,
+        applications: r.applications ?? [], equivalentIds: r.equivalent_ids ?? [], imageUrl: r.image_url ?? undefined,
+      })),
+      sales: s.map((r) => ({ id: r.id, at: r.at, payment: r.payment, lines: r.lines ?? [], total: Number(r.total) })),
+      movements: m.map((r) => ({
+        id: r.id, at: r.at, partId: r.part_id, delta: r.delta, reason: r.reason, ref: r.ref ?? undefined,
+      })),
+    });
+    error = null;
+    save();
+  } catch (e) {
+    error = (e as { message?: string }).message ?? "Falha ao ler a nuvem";
+    save();
+  }
 }
 </file>
 
@@ -1319,6 +1231,69 @@ export function marginPct(price: number, cost: number): number {
 }
 </file>
 
+<file path="src/domain/types.ts">
+export interface Vehicle {
+  make: string;
+  model: string;
+  /** Motor ou versão, ex.: "1.0". */
+  engine?: string;
+  yearFrom: number;
+  yearTo: number;
+}
+
+export interface Part {
+  id: string;
+  /** Código interno da loja. */
+  sku: string;
+  name: string;
+  brand: string;
+  /** Códigos OEM e de fabricante equivalentes. */
+  oem: string[];
+  barcode?: string;
+  /** URL pública da foto do produto no Supabase Storage. */
+  imageUrl?: string;
+  /** Local físico, ex.: "C3-P2". */
+  shelf: string;
+  cost: number;
+  price: number;
+  stock: number;
+  /** Abaixo ou igual a este saldo o item aparece como "baixo". */
+  minStock: number;
+  applications: Vehicle[];
+  /** Peças que podem substituir esta quando faltar. */
+  equivalentIds: string[];
+}
+
+export type StockLevel = "ok" | "low" | "out";
+
+export type PaymentMethod = "dinheiro" | "pix" | "cartao";
+
+export interface SaleLine {
+  partId: string;
+  qty: number;
+  unitPrice: number;
+  unitCost: number;
+}
+
+export interface Sale {
+  id: string;
+  at: string;
+  payment: PaymentMethod;
+  lines: SaleLine[];
+  total: number;
+}
+
+export interface Movement {
+  id: string;
+  at: string;
+  partId: string;
+  /** Negativo = saída, positivo = entrada. */
+  delta: number;
+  reason: "venda" | "entrada" | "inventario";
+  ref?: string;
+}
+</file>
+
 <file path="src/screens/Contar.tsx">
 import { useMemo, useRef, useState } from "react";
 import { searchParts } from "../domain/search";
@@ -1442,6 +1417,154 @@ export function Contar() {
         </div>
       )}
     </div>
+  );
+}
+</file>
+
+<file path="src/screens/FormPeca.tsx">
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import type { Part } from "../domain/types";
+import { actions } from "../store";
+import { supabase } from "../supabase";
+
+const num = (v: string) => Number(v.replace(",", ".")) || 0;
+const motos = (p?: Part) => p?.applications.map((a) => [a.make, a.model].filter(Boolean).join(" ")).join(", ") ?? "";
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+/** Cadastro e edição de peça, com fotografia opcional armazenada no Supabase. */
+export function FormPeca({ part, onClose, onSaved }: {
+  part?: Part;
+  onClose: () => void;
+  onSaved: (msg: string) => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  const [f, setF] = useState({
+    name: part?.name ?? "", sku: part?.sku ?? "", price: part ? String(part.price) : "", stock: part ? String(part.stock) : "1",
+    brand: part?.brand ?? "", shelf: part?.shelf ?? "", cost: part ? String(part.cost) : "", min: part ? String(part.minStock) : "2",
+    barcode: "", motos: motos(part),
+  });
+  const [erro, setErro] = useState("");
+  const [imageUrl, setImageUrl] = useState<string | null>(part?.imageUrl ?? null);
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [removePhoto, setRemovePhoto] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const set = (k: keyof typeof f) => (e: ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+
+  const choosePhoto = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
+      setErro("Use uma imagem JPG, PNG ou WebP.");
+      e.target.value = "";
+      return;
+    }
+    if (file.size > MAX_IMAGE_SIZE) {
+      setErro("A imagem deve ter no máximo 5 MB.");
+      e.target.value = "";
+      return;
+    }
+    setErro("");
+    setPhoto(file);
+    setImageUrl(URL.createObjectURL(file));
+    setRemovePhoto(false);
+  };
+
+  const clearPhoto = () => {
+    setPhoto(null);
+    setImageUrl(null);
+    setRemovePhoto(true);
+    if (fileRef.current) fileRef.current.value = "";
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (saving) return;
+    setErro("");
+    setSaving(true);
+    try {
+      let savedImageUrl: string | null | undefined = undefined;
+      if (photo) {
+        if (!supabase) throw new Error("Configure o Supabase para enviar fotos dos produtos.");
+        const extension = photo.type === "image/png" ? "png" : photo.type === "image/webp" ? "webp" : "jpg";
+        const filePath = `produtos/${crypto.randomUUID()}.${extension}`;
+        const { error: uploadError } = await supabase.storage.from("product-images").upload(filePath, photo, {
+          contentType: photo.type,
+          cacheControl: "3600",
+          upsert: false,
+        });
+        if (uploadError) throw new Error(`Falha ao enviar a foto: ${uploadError.message}`);
+        const { data } = supabase.storage.from("product-images").getPublicUrl(filePath);
+        savedImageUrl = data.publicUrl;
+      } else if (removePhoto) {
+        savedImageUrl = null;
+      }
+
+      const base = {
+        name: f.name, sku: f.sku, brand: f.brand, shelf: f.shelf, cost: num(f.cost), price: num(f.price),
+        stock: Math.max(0, parseInt(f.stock, 10) || 0), minStock: Math.max(0, parseInt(f.min, 10) || 0),
+        applicationText: f.motos,
+        ...(savedImageUrl !== undefined ? { imageUrl: savedImageUrl } : {}),
+      };
+      const saved = part ? actions.updatePart(part.id, base) : actions.addPart({ ...base, barcode: f.barcode });
+      onSaved(`${saved.name} salva`);
+      onClose();
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Não foi possível salvar");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const campo = (k: keyof typeof f, label: string, extra: object = {}) => (
+    <label className="campo-form">
+      <span>{label}</span>
+      <input value={f[k]} onChange={set(k)} {...extra} />
+    </label>
+  );
+
+  return (
+    <dialog ref={ref} className="venda form-peca" onClose={onClose}>
+      <form onSubmit={submit}>
+        <h2>{part ? "Editar peça" : "Nova peça"}</h2>
+        <section className="foto-produto-form" aria-label="Foto do produto">
+          <div className="foto-produto-preview">
+            {imageUrl ? <img src={imageUrl} alt="Prévia da foto do produto" /> : <span>Sem foto</span>}
+          </div>
+          <div className="foto-produto-controles">
+            <strong>Foto do produto</strong>
+            <small>JPG, PNG ou WebP · até 5 MB</small>
+            <div className="foto-produto-botoes">
+              <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
+                {imageUrl ? "Trocar foto" : "Adicionar foto"}
+              </button>
+              {imageUrl && <button type="button" className="btn btn-foto-remover" onClick={clearPhoto}>Remover</button>}
+            </div>
+            <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={choosePhoto} />
+          </div>
+        </section>
+        {campo("name", "Nome", { autoFocus: true, required: true })}
+        <div className="duas">
+          {campo("sku", "Código")}
+          {campo("price", "Preço R$", { inputMode: "decimal", required: true })}
+        </div>
+        {campo("stock", "Quantidade", { inputMode: "numeric" })}
+        <details className="mais">
+          <summary>Mais detalhes</summary>
+          <div className="duas">{campo("brand", "Marca")}{campo("shelf", "Local")}</div>
+          <div className="duas">{campo("cost", "Custo R$", { inputMode: "decimal" })}{campo("min", "Avisar abaixo de", { inputMode: "numeric" })}</div>
+          {!part && campo("barcode", "Código de barras")}
+          {campo("motos", "Serve em (motos)", { placeholder: "CG 160, Titan 150" })}
+        </details>
+        {erro && <p className="alerta">{erro}</p>}
+        <div className="acoes">
+          <button type="button" className="btn" onClick={onClose}>Cancelar</button>
+          <button type="submit" className="pill" disabled={saving}>{saving ? "Salvando..." : "Salvar"}</button>
+        </div>
+      </form>
+    </dialog>
   );
 }
 </file>
@@ -1971,6 +2094,14 @@ begin
 end $$;
 </file>
 
+<file path="src/Logo.tsx">
+import { loja } from "./loja";
+
+export function Logo({ height = 46 }: { height?: number }) {
+  return <img src="/logo.png" alt={loja.nome} height={height} style={{ height, width: "auto", display: "block" }} />;
+}
+</file>
+
 <file path="src/screens/ListaPecas.tsx">
 import type { ReactNode } from "react";
 import { brl, marginPct, stockLevel } from "../domain/stock";
@@ -1988,7 +2119,7 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
   return (
     <div className={`planilha ${renderAction ? "" : "com-menu"}`} role="table" aria-label="Lista de peças">
       <div className="pl-row pl-head" role="row">
-        <span className="pl-n">#</span><span>Peça</span><span className="pl-local">Local</span>
+        <span className="pl-n">#</span><span className="pl-foto-col">Foto</span><span>Peça</span><span className="pl-local">Local</span>
         <span className="pl-qtd">Qtd.</span><span className="pl-preco">Preço</span><span />
       </div>
       {rows.map((p, i) => {
@@ -1997,6 +2128,9 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
         return (
           <div className="pl-row" role="row" key={p.id}>
             <span className="pl-n">{i + 1}</span>
+            <span className="pl-foto-col">
+              {p.imageUrl ? <img className="produto-thumb" src={p.imageUrl} alt={`Foto de ${p.name}`} loading="lazy" /> : <span className="produto-thumb produto-thumb-vazio" aria-label="Sem foto">—</span>}
+            </span>
             <div className="pl-nome">
               <strong>{p.name}</strong>
               <small>{[p.brand, p.sku, moto].filter(Boolean).join(" · ")}</small>
@@ -2026,14 +2160,6 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
       })}
     </div>
   );
-}
-</file>
-
-<file path="src/Logo.tsx">
-import { loja } from "./loja";
-
-export function Logo({ height = 46 }: { height?: number }) {
-  return <img src="/logo.png" alt={loja.nome} height={height} style={{ height, width: "auto", display: "block" }} />;
 }
 </file>
 
@@ -2958,6 +3084,53 @@ html, body { overscroll-behavior: none; }
 .linha-barra i { height: 10px; background: var(--bg); border-radius: 99px; overflow: hidden; }
 .linha-barra u { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
 @media (max-width: 700px) { .sheet { margin-bottom: 0; width: 100%; max-width: none; border-radius: 16px 16px 0 0; } }
+
+/* Adrian Motos — hierarquia tipográfica e fotografias de produtos */
+:root { font-family: "Manrope", system-ui, sans-serif; font-feature-settings: "ss01" on; }
+body { line-height: 1.5; letter-spacing: -0.01em; }
+h1, h2, h3 { letter-spacing: -0.035em; line-height: 1.18; }
+h1 { font-weight: 800; }
+h2 { font-weight: 750; }
+button, input, select { font: inherit; }
+.pl-row { grid-template-columns: 40px 76px minmax(0, 1fr) 100px 76px 112px 120px; }
+.planilha.com-menu .pl-row { grid-template-columns: 40px 76px minmax(0, 1fr) 100px 76px 112px 56px; }
+.pl-foto-col { justify-content: center; }
+.pl-head .pl-foto-col { font-size: 11px; }
+.produto-thumb { display: block; width: 58px; height: 58px; object-fit: contain; padding: 4px; border-radius: 10px; border: 1px solid var(--border); background: #fff; }
+.produto-thumb-vazio { display: grid; place-items: center; color: #9ca3af; background: color-mix(in srgb, var(--bg) 82%, #fff); font-size: 22px; }
+.pl-nome { gap: 3px; }
+.pl-nome strong { font-size: 14px; line-height: 1.35; font-weight: 750; }
+.pl-nome small { font-size: 11.5px; line-height: 1.4; }
+.form-peca { width: min(560px, calc(100vw - 28px)); }
+.form-peca form { display: grid; gap: 4px; }
+.form-peca h2 { margin: 0 0 10px; font-size: 22px; }
+.foto-produto-form { display: flex; align-items: center; gap: 16px; padding: 14px; margin: 2px 0 8px; border: 1px solid var(--border); border-radius: 12px; background: color-mix(in srgb, var(--surface) 88%, var(--bg)); }
+.foto-produto-preview { width: 112px; height: 112px; flex: 0 0 112px; display: grid; place-items: center; overflow: hidden; border-radius: 10px; border: 1px dashed var(--border); background: #fff; color: #8b929b; font-size: 12px; }
+.foto-produto-preview img { width: 100%; height: 100%; object-fit: contain; padding: 5px; }
+.foto-produto-controles { display: grid; gap: 5px; min-width: 0; }
+.foto-produto-controles strong { font-size: 14px; }
+.foto-produto-controles small { color: var(--text-2); font-size: 12px; }
+.foto-produto-botoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.btn-foto-remover { color: var(--out-fg); }
+.form-peca .campo-form { margin-top: 8px; }
+.form-peca .acoes { margin-top: 12px; }
+@media (max-width: 700px) {
+  .pl-row, .planilha.com-menu .pl-row { grid-template-columns: 48px minmax(0, 1fr) 42px 78px 46px; }
+  .pl-row > .pl-n, .pl-head > .pl-n, .pl-row > .pl-local, .pl-head > .pl-local { display: none; }
+  .pl-row > .pl-foto-col { padding: 7px 5px 7px 9px; }
+  .produto-thumb { width: 42px; height: 42px; border-radius: 8px; }
+  .pl-nome { padding-left: 5px; }
+  .pl-nome strong { font-size: 12.5px; }
+  .pl-nome small { font-size: 10.5px; }
+  .pl-qtd { font-size: 15px; }
+  .pl-preco { font-size: 12px; }
+  .pl-acao .txt { display: none; }
+  .pl-acao .ico { display: inline; font-size: 18px; }
+  .pl-acao .btn { padding: 0; min-height: 40px; }
+  .foto-produto-form { align-items: flex-start; gap: 12px; padding: 10px; }
+  .foto-produto-preview { width: 88px; height: 88px; flex-basis: 88px; }
+  .foto-produto-botoes .btn { min-height: 38px; padding: 0 10px; font-size: 12px; }
+}
 </file>
 
 <file path="src/store.ts">
@@ -2986,6 +3159,7 @@ export interface NewPartInput {
   stock: number;
   minStock?: number;
   applicationText?: string;
+  imageUrl?: string | null;
 }
 
 export interface UpdatePartInput {
@@ -2998,6 +3172,7 @@ export interface UpdatePartInput {
   stock: number;
   minStock: number;
   applicationText?: string;
+  imageUrl?: string | null;
 }
 
 const KEY = "autopecas:v1";
@@ -3038,46 +3213,60 @@ configureSync(
 );
 
 export const getState = () => state;
+
 export const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => listeners.delete(l);
 };
+
 export const useAppState = () => useSyncExternalStore(subscribe, getState);
 
 export const actions = {
   addToCart(partId: string) {
     const part = state.parts.find((p) => p.id === partId);
     if (!part) return;
+
     const inCart = state.cart[partId] ?? 0;
     if (inCart >= part.stock) return;
+
     commit({ ...state, cart: { ...state.cart, [partId]: inCart + 1 } });
   },
+
   decFromCart(partId: string) {
     const qty = (state.cart[partId] ?? 0) - 1;
     const cart = { ...state.cart };
+
     if (qty <= 0) delete cart[partId];
     else cart[partId] = qty;
+
     commit({ ...state, cart });
   },
+
   clearCart() {
     commit({ ...state, cart: {} });
   },
+
   finalizeSale(payment: PaymentMethod, prices?: Record<string, number>): Sale {
     const r = completeSale(state.parts, state.cart, payment, new Date(), prices);
+
     commit({
       parts: r.parts,
       cart: {},
       sales: [r.sale, ...state.sales],
       movements: [...r.movements, ...state.movements],
     });
+
     enqueue(upsert("sales", [saleRow(r.sale)]), upsert("movements", r.movements.map(movementRow)));
+
     return r.sale;
   },
+
   cancelSale(saleId: string): Sale {
     const sale = state.sales.find((s) => s.id === saleId);
     if (!sale) throw new Error("Venda não encontrada");
 
     const returnedByPart = new Map<string, number>();
+
     for (const line of sale.lines) {
       returnedByPart.set(line.partId, (returnedByPart.get(line.partId) ?? 0) + line.qty);
     }
@@ -3088,6 +3277,7 @@ export const actions = {
     });
 
     const at = new Date().toISOString();
+
     const cancelMovements: Movement[] = sale.lines.map((line) => ({
       id: uid("m"),
       at,
@@ -3108,14 +3298,24 @@ export const actions = {
 
     return sale;
   },
+
   recordCount(partId: string, counted: number) {
     const r = applyCount(state.parts, partId, counted);
-    commit({ ...state, parts: r.parts, movements: r.movement ? [r.movement, ...state.movements] : state.movements });
+
+    commit({
+      ...state,
+      parts: r.parts,
+      movements: r.movement ? [r.movement, ...state.movements] : state.movements,
+    });
+
     if (r.movement) enqueue(upsert("movements", [movementRow(r.movement)]));
   },
+
   addPart(input: NewPartInput): Part {
     const cleanName = input.name.trim();
+
     if (!cleanName) throw new Error("Informe o nome da peça");
+
     if (input.price < 0 || input.cost < 0 || !Number.isInteger(input.stock) || input.stock < 0) {
       throw new Error("Valores ou quantidade inválidos");
     }
@@ -3137,8 +3337,11 @@ export const actions = {
       price: input.price,
       stock: input.stock,
       minStock,
-      applications: appText ? [{ make: appText, model: "", yearFrom: 1990, yearTo: 2030 }] : [],
+      applications: appText
+        ? [{ make: appText, model: "", yearFrom: 1990, yearTo: 2030 }]
+        : [],
       equivalentIds: [],
+      imageUrl: input.imageUrl ?? undefined,
     };
 
     const entryMovement: Movement | undefined =
@@ -3152,7 +3355,9 @@ export const actions = {
           }
         : undefined;
 
-    const nextMovements = entryMovement ? [entryMovement, ...state.movements] : state.movements;
+    const nextMovements = entryMovement
+      ? [entryMovement, ...state.movements]
+      : state.movements;
 
     commit({
       ...state,
@@ -3160,21 +3365,31 @@ export const actions = {
       movements: nextMovements,
     });
 
-    enqueue(upsert("parts", [partRow(newPart)]), upsert("movements", entryMovement ? [movementRow(entryMovement)] : []));
+    enqueue(
+      upsert("parts", [partRow(newPart)]),
+      upsert("movements", entryMovement ? [movementRow(entryMovement)] : []),
+    );
+
     return newPart;
   },
+
   updatePart(partId: string, input: UpdatePartInput): Part {
-    const current = state.parts.find((p) => p.id === partId);
+    const current = state.parts.find((s) => s.id === partId);
     if (!current) throw new Error("Peça não encontrada");
+
     const cleanName = input.name.trim();
+
     if (!cleanName) throw new Error("Informe o nome da peça");
+
     if (input.price < 0 || input.cost < 0 || !Number.isInteger(input.stock) || input.stock < 0) {
       throw new Error("Valores ou quantidade inválidos");
     }
 
     const appText = input.applicationText?.trim();
+
     const updated: Part = {
       ...current,
+      imageUrl: input.imageUrl === undefined ? current.imageUrl : (input.imageUrl ?? undefined),
       name: cleanName,
       sku: (input.sku.trim() || current.sku).toUpperCase(),
       brand: input.brand.trim() || "Genérica",
@@ -3189,6 +3404,7 @@ export const actions = {
     };
 
     const nextCart = { ...state.cart };
+
     if (nextCart[partId] && nextCart[partId] > updated.stock) {
       if (updated.stock === 0) delete nextCart[partId];
       else nextCart[partId] = updated.stock;
@@ -3196,6 +3412,7 @@ export const actions = {
 
     // mudança de saldo na edição vira um ajuste registrado
     const delta = updated.stock - current.stock;
+
     const adjust: Movement[] = delta
       ? [{ id: uid("m"), at: new Date().toISOString(), partId, delta, reason: "inventario" }]
       : [];
@@ -3207,32 +3424,46 @@ export const actions = {
       movements: [...adjust, ...state.movements],
     });
 
-    enqueue(upsert("parts", [partRow(updated)]), upsert("movements", adjust.map(movementRow)));
+    enqueue(
+      upsert("parts", [partRow(updated)]),
+      upsert("movements", adjust.map(movementRow)),
+    );
+
     return updated;
   },
+
   deletePart(partId: string) {
     const nextCart = { ...state.cart };
     delete nextCart[partId];
+
     commit({
       ...state,
       parts: state.parts.filter((p) => p.id !== partId),
       cart: nextCart,
     });
+
     enqueue(remove("parts", partId));
   },
+
   addStockEntry(partId: string, qty: number, newPrice?: number) {
     const part = state.parts.find((p) => p.id === partId);
     if (!part) throw new Error("Peça não encontrada");
-    if (!Number.isInteger(qty) || qty <= 0) throw new Error("Quantidade de entrada deve ser maior que zero");
+
+    if (!Number.isInteger(qty) || qty <= 0) {
+      throw new Error("Quantidade de entrada deve ser maior que zero");
+    }
 
     let updatedTarget: Part | undefined;
+
     const updatedParts = state.parts.map((p) => {
       if (p.id !== partId) return p;
+
       updatedTarget = {
         ...p,
         stock: p.stock + qty,
         price: typeof newPrice === "number" && newPrice > 0 ? newPrice : p.price,
       };
+
       return updatedTarget;
     });
 
@@ -3251,27 +3482,36 @@ export const actions = {
     });
 
     if (updatedTarget) {
-      enqueue(upsert("parts", [partRow(updatedTarget)]), upsert("movements", [movementRow(mov)]));
+      enqueue(
+        upsert("parts", [partRow(updatedTarget)]),
+        upsert("movements", [movementRow(mov)]),
+      );
     }
   },
+
   importBackup(rawJson: string) {
     const parsed = JSON.parse(rawJson) as Partial<AppState>;
+
     if (!Array.isArray(parsed.parts)) {
       throw new Error("Arquivo de backup inválido: lista de peças ausente.");
     }
+
     const next: AppState = {
       parts: parsed.parts,
       cart: typeof parsed.cart === "object" && parsed.cart !== null ? parsed.cart : {},
       sales: Array.isArray(parsed.sales) ? parsed.sales : [],
       movements: Array.isArray(parsed.movements) ? parsed.movements : [],
     };
+
     commit(next);
     fullUpload(next);
   },
+
   clearCatalog() {
     commit({ parts: [], cart: {}, sales: [], movements: [] });
     enqueue(remove("movements"), remove("sales"), remove("parts"));
   },
+
   resetDemo() {
     commit({ parts: seedParts, cart: {}, sales: [], movements: [] });
     enqueue(remove("movements"), remove("sales"), remove("parts"));
