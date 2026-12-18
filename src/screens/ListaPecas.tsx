@@ -14,7 +14,7 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
   return (
     <div className={`planilha ${renderAction ? "" : "com-menu"}`} role="table" aria-label="Lista de peças">
       <div className="pl-row pl-head" role="row">
-        <span className="pl-n">#</span><span>Peça</span><span className="pl-local">Local</span>
+        <span className="pl-n">#</span><span className="pl-foto-col">Foto</span><span>Peça</span><span className="pl-local">Local</span>
         <span className="pl-qtd">Qtd.</span><span className="pl-preco">Preço</span><span />
       </div>
       {rows.map((p, i) => {
@@ -23,6 +23,9 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
         return (
           <div className="pl-row" role="row" key={p.id}>
             <span className="pl-n">{i + 1}</span>
+            <span className="pl-foto-col">
+              {p.imageUrl ? <img className="produto-thumb" src={p.imageUrl} alt={`Foto de ${p.name}`} loading="lazy" /> : <span className="produto-thumb produto-thumb-vazio" aria-label="Sem foto">—</span>}
+            </span>
             <div className="pl-nome">
               <strong>{p.name}</strong>
               <small>{[p.brand, p.sku, moto].filter(Boolean).join(" · ")}</small>

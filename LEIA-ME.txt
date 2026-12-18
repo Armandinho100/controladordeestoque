@@ -1,0 +1,18 @@
+# Atualização Adrian Motos — fotos dos produtos e tipografia
+
+Este ZIP é um **pacote de atualização** para aplicar por cima do projeto Adrian Motos existente. Ele contém apenas os arquivos alterados; não substitui o projeto completo, a logo, o `.env` ou as configurações locais.
+
+## Aplicação
+1. Extraia o ZIP diretamente na pasta raiz do projeto (a pasta que contém `package.json`) e aceite substituir os arquivos.
+2. No Supabase, abra SQL Editor, cole o conteúdo de `supabase-product-images.sql` e execute.
+3. Faça o build e publique com os comandos fornecidos na conversa.
+
+## O que muda
+- Campo opcional de foto no cadastro e edição, com prévia, troca e remoção.
+- Upload JPG/PNG/WebP até 5 MB para o bucket `product-images`.
+- Foto alinhada em miniatura uniforme usando `object-fit: contain`, sem cortar nem deformar.
+- URL da foto salva na coluna `parts.image_url`, sincronizada com o Supabase e mantida no armazenamento local.
+- Ajustes de tipografia, espaçamento e responsividade.
+
+## Observação de segurança
+O bucket é público somente para leitura das imagens. O envio exige sessão autenticada. Não exponha a chave `service_role` no frontend.

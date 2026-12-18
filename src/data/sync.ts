@@ -31,7 +31,7 @@ export const getStatus = () => status;
 export const onStatus = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
 export const partRow = (p: Part, withStock = false) => ({
-  id: p.id, sku: p.sku, name: p.name, brand: p.brand, oem: p.oem ?? [], barcode: p.barcode ?? null,
+  id: p.id, sku: p.sku, name: p.name, brand: p.brand, oem: p.oem ?? [], barcode: p.barcode ?? null, image_url: p.imageUrl ?? null,
   shelf: p.shelf, cost: p.cost, price: p.price, min_stock: p.minStock,
   applications: p.applications ?? [], equivalent_ids: p.equivalentIds ?? [],
   updated_at: new Date().toISOString(),
@@ -124,7 +124,7 @@ export async function syncNow() {
       parts: p.map((r) => ({
         id: r.id, sku: r.sku, name: r.name, brand: r.brand, oem: r.oem ?? [], barcode: r.barcode ?? undefined,
         shelf: r.shelf, cost: Number(r.cost), price: Number(r.price), stock: r.stock, minStock: r.min_stock,
-        applications: r.applications ?? [], equivalentIds: r.equivalent_ids ?? [],
+        applications: r.applications ?? [], equivalentIds: r.equivalent_ids ?? [], imageUrl: r.image_url ?? undefined,
       })),
       sales: s.map((r) => ({ id: r.id, at: r.at, payment: r.payment, lines: r.lines ?? [], total: Number(r.total) })),
       movements: m.map((r) => ({

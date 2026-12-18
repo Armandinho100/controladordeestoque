@@ -16,6 +16,8 @@ export interface Part {
   /** Códigos OEM e de fabricante equivalentes. */
   oem: string[];
   barcode?: string;
+  /** URL pública da foto do produto no Supabase Storage. */
+  imageUrl?: string;
   /** Local físico, ex.: "C3-P2". */
   shelf: string;
   cost: number;

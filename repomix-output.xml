@@ -51,6 +51,8 @@ src/
   domain/
     companions.test.ts
     companions.ts
+    relatorio.test.ts
+    relatorio.ts
     search.test.ts
     search.ts
     seed.ts
@@ -72,6 +74,7 @@ src/
   Logo.tsx
   loja.ts
   main.tsx
+  papel.ts
   store.ts
   styles.css
   supabase.ts
@@ -296,6 +299,117 @@ export function suggestCompanions(cart: Record<string, number>, parts: Part[], l
     if (out.length >= limit) break;
   }
   return out;
+}
+</file>
+
+<file path="src/domain/relatorio.test.ts">
+import { describe, expect, it } from "vitest";
+import { entre, faixa, horaDePico, maisVendidas, porPagamento, resumo, variacao } from "./relatorio";
+import type { Sale } from "./types";
+
+const venda = (at: string, total: number, payment: Sale["payment"] = "pix", custo = 5): Sale => ({
+  id: at, at: new Date(at).toISOString(), payment, total,
+  lines: [{ partId: "p1", qty: 1, unitPrice: total, unitCost: custo }],
+});
+const quarta = new Date(2026, 11, 16, 12, 0); // quarta-feira, 16/12/2026
+
+describe("relatório de vendas", () => {
+  it("define hoje, semana (desde segunda) e mês", () => {
+    expect(faixa("dia", quarta).de.getDate()).toBe(16);
+    expect(faixa("semana", quarta).de.getDate()).toBe(14);
+    expect(faixa("mes", quarta).de.getDate()).toBe(1);
+  });
+  it("filtra pelo período e soma a venda bruta e o lucro", () => {
+    const vendas = [venda("2026-12-16T09:00:00", 50), venda("2026-12-15T09:00:00", 30), venda("2026-12-02T09:00:00", 20)];
+    const f = faixa("semana", quarta);
+    const r = resumo(entre(vendas, f.de, f.ate));
+    expect(r).toMatchObject({ bruto: 80, qtd: 2, ticket: 40, lucro: 70 });
+    expect(resumo(entre(vendas, faixa("mes", quarta).de, quarta)).bruto).toBe(100);
+  });
+  it("compara com o período anterior", () => {
+    expect(variacao(120, 100)).toBe(20);
+    expect(variacao(10, 0)).toBeNull();
+  });
+  it("separa por pagamento, peça e horário", () => {
+    const v = [venda("2026-12-16T10:00:00", 40, "dinheiro"), venda("2026-12-16T10:30:00", 60, "pix")];
+    expect(porPagamento(v)).toEqual({ dinheiro: 40, pix: 60, cartao: 0 });
+    expect(maisVendidas(v)).toEqual([["p1", 2]]);
+    expect(horaDePico(v)).toBe(10);
+  });
+});
+</file>
+
+<file path="src/domain/relatorio.ts">
+import type { PaymentMethod, Sale } from "./types";
+import { round2 } from "./stock";
+
+export type Periodo = "dia" | "semana" | "mes";
+export interface Faixa { de: Date; ate: Date; anteriorDe: Date; anteriorAte: Date }
+
+/** Hoje, semana (de segunda até agora) ou mês (do dia 1 até agora), com o período anterior equivalente. */
+export function faixa(periodo: Periodo, agora = new Date()): Faixa {
+  const de = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate());
+  if (periodo === "semana") de.setDate(de.getDate() - ((de.getDay() + 6) % 7));
+  if (periodo === "mes") de.setDate(1);
+  const anteriorDe = new Date(de);
+  if (periodo === "dia") anteriorDe.setDate(anteriorDe.getDate() - 1);
+  if (periodo === "semana") anteriorDe.setDate(anteriorDe.getDate() - 7);
+  if (periodo === "mes") anteriorDe.setMonth(anteriorDe.getMonth() - 1);
+  return { de, ate: agora, anteriorDe, anteriorAte: new Date(anteriorDe.getTime() + (agora.getTime() - de.getTime())) };
+}
+
+export const entre = (vendas: Sale[], de: Date, ate: Date) =>
+  vendas.filter((s) => {
+    const t = new Date(s.at).getTime();
+    return t >= de.getTime() && t <= ate.getTime();
+  });
+
+export function resumo(vendas: Sale[]) {
+  const bruto = round2(vendas.reduce((t, s) => t + s.total, 0));
+  const lucro = round2(
+    vendas.reduce((t, s) => t + s.lines.reduce((u, l) => u + (l.unitPrice - l.unitCost) * l.qty, 0), 0),
+  );
+  return { bruto, qtd: vendas.length, ticket: vendas.length ? round2(bruto / vendas.length) : 0, lucro, margem: bruto ? lucro / bruto : 0 };
+}
+
+/** Variação em % sobre o período anterior; null quando não há base de comparação. */
+export const variacao = (atual: number, anterior: number) => (anterior > 0 ? ((atual - anterior) / anterior) * 100 : null);
+
+export function porPagamento(vendas: Sale[]): Record<PaymentMethod, number> {
+  const r: Record<PaymentMethod, number> = { dinheiro: 0, pix: 0, cartao: 0 };
+  vendas.forEach((s) => { r[s.payment] = round2(r[s.payment] + s.total); });
+  return r;
+}
+
+export function maisVendidas(vendas: Sale[], limite = 5): [string, number][] {
+  const m = new Map<string, number>();
+  vendas.forEach((s) => s.lines.forEach((l) => m.set(l.partId, (m.get(l.partId) ?? 0) + l.qty)));
+  return [...m].sort((a, b) => b[1] - a[1]).slice(0, limite);
+}
+
+/** Hora do dia (0–23) com mais faturamento. */
+export function horaDePico(vendas: Sale[]): number | null {
+  const h = new Array<number>(24).fill(0);
+  vendas.forEach((s) => { h[new Date(s.at).getHours()] += s.total; });
+  const max = Math.max(...h);
+  return max > 0 ? h.indexOf(max) : null;
+}
+
+/** Barras do gráfico: por hora no dia, por dia na semana e no mês. */
+export function barras(vendas: Sale[], periodo: Periodo, f: Faixa): { rotulo: string; total: number }[] {
+  if (periodo === "dia") {
+    const h = new Array<number>(24).fill(0);
+    vendas.forEach((s) => { h[new Date(s.at).getHours()] += s.total; });
+    const usadas = h.map((v, i) => (v > 0 ? i : -1)).filter((i) => i >= 0);
+    const ini = Math.min(8, ...usadas), fim = Math.max(Math.min(18, f.ate.getHours()), ...usadas);
+    return Array.from({ length: fim - ini + 1 }, (_, k) => ({ rotulo: `${ini + k}h`, total: h[ini + k] }));
+  }
+  const dias: { rotulo: string; total: number }[] = [];
+  for (const d = new Date(f.de); d <= f.ate; d.setDate(d.getDate() + 1)) {
+    const total = vendas.filter((s) => new Date(s.at).toDateString() === d.toDateString()).reduce((t, s) => t + s.total, 0);
+    dias.push({ rotulo: periodo === "semana" ? d.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "") : String(d.getDate()), total });
+  }
+  return dias;
 }
 </file>
 
@@ -759,63 +873,6 @@ export function FormPeca({ part, onClose, onSaved }: {
 }
 </file>
 
-<file path="src/screens/Vendas.tsx">
-import { useState } from "react";
-import { brl } from "../domain/stock";
-import { actions, useAppState } from "../store";
-
-const PAGAMENTO = { dinheiro: "Dinheiro", pix: "Pix", cartao: "Cartão" } as const;
-
-export function Vendas() {
-  const { sales, parts } = useAppState();
-  const [aviso, setAviso] = useState("");
-  const nome = (id: string) => parts.find((p) => p.id === id)?.name ?? "Peça excluída";
-
-  const cancelar = (id: string, total: number) => {
-    if (!confirm(`Cancelar a venda de ${brl(total)}? As peças voltam ao estoque.`)) return;
-    try {
-      actions.cancelSale(id);
-      setAviso("Venda cancelada");
-      window.setTimeout(() => setAviso(""), 2500);
-    } catch (err) {
-      setAviso(err instanceof Error ? err.message : "Não foi possível cancelar");
-    }
-  };
-
-  return (
-    <>
-      <h1 className="title">Vendas</h1>
-      {sales.length === 0 ? (
-        <p className="empty">Nenhuma venda ainda</p>
-      ) : (
-        <div className="planilha vendas" role="table" aria-label="Vendas registradas">
-          <div className="pl-row pl-head" role="row">
-            <span>Quando</span><span>Peças</span><span>Pagou</span><span className="pl-preco">Total</span><span />
-          </div>
-          {sales.slice(0, 200).map((s) => (
-            <div className="pl-row" role="row" key={s.id}>
-              <span>{new Date(s.at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
-              <div className="pl-nome">
-                <strong>{s.lines.map((l) => `${l.qty}x ${nome(l.partId)}`).join(", ")}</strong>
-              </div>
-              <span>{PAGAMENTO[s.payment]}</span>
-              <span className="pl-preco">{brl(s.total)}</span>
-              <div className="pl-acao">
-                <details className="menu">
-                  <summary aria-label="Ações da venda">⋮</summary>
-                  <div><button className="danger" onClick={() => cancelar(s.id, s.total)}>Cancelar venda</button></div>
-                </details>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-      {aviso && <div className="toast">{aviso}</div>}
-    </>
-  );
-}
-</file>
-
 <file path="src/loja.ts">
 // Dados da loja. Para outro cliente: troque o nome e os arquivos public/logo.png e public/icon-*.png.
 export const loja = {
@@ -835,6 +892,12 @@ createRoot(document.getElementById("root") as HTMLElement).render(
     <App />
   </StrictMode>,
 );
+</file>
+
+<file path="src/papel.ts">
+// Por enquanto todo usuário logado é o dono. Quando houver perfis no Supabase (dono e balconista),
+// é só ler o papel aqui: as telas já escondem os números do dono de quem não for dono.
+export const useDono = () => true;
 </file>
 
 <file path=".gitignore">
@@ -1379,6 +1442,157 @@ export function Contar() {
         </div>
       )}
     </div>
+  );
+}
+</file>
+
+<file path="src/screens/Vendas.tsx">
+import { useEffect, useRef, useState } from "react";
+import { brl } from "../domain/stock";
+import { barras, entre, faixa, horaDePico, maisVendidas, porPagamento, resumo, variacao, type Periodo } from "../domain/relatorio";
+import { useDono } from "../papel";
+import { actions, useAppState } from "../store";
+
+const PAGAMENTO = { dinheiro: "Dinheiro", pix: "Pix", cartao: "Cartão" } as const;
+const PERIODOS: { id: Periodo; rotulo: string; anterior: string }[] = [
+  { id: "dia", rotulo: "Hoje", anterior: "ontem" },
+  { id: "semana", rotulo: "Semana", anterior: "semana passada" },
+  { id: "mes", rotulo: "Mês", anterior: "mês passado" },
+];
+
+function NumerosDoDono({ vendas, periodo, onClose, nome }: {
+  vendas: ReturnType<typeof entre>; periodo: Periodo; onClose: () => void; nome: (id: string) => string;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  const r = resumo(vendas);
+  const pg = porPagamento(vendas);
+  const pico = horaDePico(vendas);
+  const top = maisVendidas(vendas);
+  return (
+    <dialog ref={ref} className="venda sheet" onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
+      <header><h2>Números do dono</h2><button className="btn" onClick={onClose} aria-label="Fechar">✕</button></header>
+      <div className="resumo">
+        <div className="lucro"><small>Lucro bruto</small><b>{brl(r.lucro)}</b></div>
+        <div><small>Margem</small><b>{(r.margem * 100).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%</b></div>
+      </div>
+      <h3>Como pagaram</h3>
+      {(Object.keys(pg) as (keyof typeof pg)[]).map((k) => (
+        <div className="linha-barra" key={k}>
+          <span>{PAGAMENTO[k]}</span>
+          <i><u style={{ width: `${r.bruto ? (pg[k] / r.bruto) * 100 : 0}%` }} /></i>
+          <b>{brl(pg[k])}</b>
+        </div>
+      ))}
+      <h3>Mais vendidas</h3>
+      {top.length === 0 && <p className="muted">Sem vendas no período</p>}
+      {top.map(([id, qtd]) => <div className="item-linha" key={id}><span>{nome(id)}</span><strong>{qtd} un.</strong></div>)}
+      {pico !== null && <p className="muted">Horário de maior venda: {pico}h às {pico + 1}h{periodo === "dia" ? " (hoje)" : ""}</p>}
+      <p className="muted">Lucro = preço vendido menos o custo da peça.</p>
+    </dialog>
+  );
+}
+
+export function Vendas() {
+  const { sales, parts } = useAppState();
+  const dono = useDono();
+  const [periodo, setPeriodo] = useState<Periodo>("dia");
+  const [numeros, setNumeros] = useState(false);
+  const [aviso, setAviso] = useState("");
+  const nome = (id: string) => parts.find((p) => p.id === id)?.name ?? "Peça excluída";
+
+  const f = faixa(periodo);
+  const lista = entre(sales, f.de, f.ate);
+  const r = resumo(lista);
+  const antes = resumo(entre(sales, f.anteriorDe, f.anteriorAte));
+  const delta = variacao(r.bruto, antes.bruto);
+  const grafico = barras(lista, periodo, f);
+  const maximo = Math.max(1, ...grafico.map((b) => b.total));
+  const rotuloAnterior = PERIODOS.find((p) => p.id === periodo)!.anterior;
+
+  const cancelar = (id: string, total: number) => {
+    if (!confirm(`Cancelar a venda de ${brl(total)}? As peças voltam ao estoque.`)) return;
+    try {
+      actions.cancelSale(id);
+      setAviso("Venda cancelada");
+    } catch (err) {
+      setAviso(err instanceof Error ? err.message : "Não foi possível cancelar");
+    }
+    window.setTimeout(() => setAviso(""), 2500);
+  };
+
+  return (
+    <>
+      <div className="topo-tela">
+        <h1 className="title">Vendas</h1>
+        <div className="seg" role="group" aria-label="Período">
+          {PERIODOS.map((p) => (
+            <button key={p.id} aria-pressed={periodo === p.id} onClick={() => setPeriodo(p.id)}>{p.rotulo}</button>
+          ))}
+        </div>
+      </div>
+
+      <div className="cards">
+        <div className="card destaque">
+          <span className="label">Venda bruta</span>
+          <span className="value">{brl(r.bruto)}</span>
+          {delta !== null && (
+            <span className={`var ${delta >= 0 ? "up" : "down"}`}>
+              {delta >= 0 ? "▲" : "▼"} {Math.abs(delta).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}% sobre {rotuloAnterior}
+            </span>
+          )}
+        </div>
+        <div className="card"><span className="label">Vendas</span><span className="value">{r.qtd}</span></div>
+        <div className="card"><span className="label">Ticket médio</span><span className="value">{brl(r.ticket)}</span></div>
+      </div>
+
+      {lista.length > 0 && (
+        <div className="panel">
+          <div className="bars" aria-hidden="true">
+            {grafico.map((b, i) => (
+              <div key={i} title={brl(b.total)}>
+                <span style={{ height: `${(b.total / maximo) * 100}%` }} />
+                <small>{b.rotulo}</small>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {lista.length === 0 ? (
+        <p className="empty">Nenhuma venda neste período</p>
+      ) : (
+        <div className="planilha vendas" role="table" aria-label="Vendas do período">
+          <div className="pl-row pl-head" role="row">
+            <span>Quando</span><span>Peças</span><span>Pagou</span><span className="pl-preco">Total</span><span />
+          </div>
+          {lista.slice(0, 200).map((s) => (
+            <div className="pl-row" role="row" key={s.id}>
+              <span>{new Date(s.at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>
+              <div className="pl-nome"><strong>{s.lines.map((l) => `${l.qty}x ${nome(l.partId)}`).join(", ")}</strong></div>
+              <span>{PAGAMENTO[s.payment]}</span>
+              <span className="pl-preco">{brl(s.total)}</span>
+              <div className="pl-acao">
+                {dono && (
+                  <details className="menu">
+                    <summary aria-label="Ações da venda">⋮</summary>
+                    <div><button className="danger" onClick={() => cancelar(s.id, s.total)}>Cancelar venda</button></div>
+                  </details>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {dono && (
+        <button className="fab" onClick={() => setNumeros(true)} aria-label="Mais números sobre as vendas" title="Mais números">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2.2" /><circle cx="12" cy="12" r="2.2" /><circle cx="12" cy="19" r="2.2" /></svg>
+        </button>
+      )}
+      {numeros && <NumerosDoDono vendas={lista} periodo={periodo} nome={nome} onClose={() => setNumeros(false)} />}
+      {aviso && <div className="toast">{aviso}</div>}
+    </>
   );
 }
 </file>
@@ -2213,6 +2427,178 @@ export function Estoque() {
 }
 </file>
 
+<file path="src/App.tsx">
+import {useEffect, useState, useSyncExternalStore } from "react";
+import { Balcao } from "./screens/Balcao";
+import { Contar } from "./screens/Contar";
+import { Estoque } from "./screens/Estoque";
+import { supabase, supabaseEnabled } from "./supabase";
+import { getStatus, onStatus, syncNow } from "./data/sync";
+import { Painel } from "./screens/Painel";
+import { Vendas } from "./screens/Vendas";
+import { LoginScreen } from "./screens/Login";
+import { Logo } from "./Logo";
+import { loja } from "./loja";
+import { Icon } from "./ui";
+
+const ROUTES = [
+  { id: "balcao", label: "Balcão", icon: <Icon.Cart /> },
+  { id: "estoque", label: "Estoque", icon: <Icon.Box /> },
+  { id: "vendas", label: "Vendas", icon: <Icon.Receipt /> },
+  { id: "painel", label: "Painel", icon: <Icon.Chart /> },
+  { id: "contar", label: "Conferir", icon: <Icon.Scan /> },
+] as const;
+type RouteId = (typeof ROUTES)[number]["id"];
+
+const fromHash = (): RouteId => {
+  const h = window.location.hash.replace("#/", "");
+  return ROUTES.some((r) => r.id === h) ? (h as RouteId) : "balcao";
+};
+
+function useOnline() {
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", off);
+    };
+  }, []);
+  return online;
+}
+
+export function App() {
+  const [route, setRoute] = useState<RouteId>(fromHash);
+  const online = useOnline();
+  const sync = useSyncExternalStore(onStatus, getStatus);
+  const [authChecked, setAuthChecked] = useState(!supabaseEnabled);
+  const [authenticated, setAuthenticated] = useState(!supabaseEnabled);
+
+  useEffect(() => {
+    document.title = loja.nome;
+    // o app sempre abre no Balcão, onde a loja vende
+    if (window.location.hash !== "#/balcao") window.history.replaceState(null, "", "#/balcao");
+    setRoute("balcao");
+  }, []);
+
+  useEffect(() => {
+    const onHash = () => setRoute(fromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  useEffect(() => {
+    if (!supabaseEnabled || !supabase) {
+      setAuthenticated(true);
+      setAuthChecked(true);
+      return;
+    }
+
+    let active = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      setAuthenticated(Boolean(data.session));
+      setAuthChecked(true);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      setAuthenticated(Boolean(session));
+      setAuthChecked(true);
+    });
+
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  // Envia a fila e busca a nuvem ao entrar, ao voltar para o app e a cada 10 segundos
+  useEffect(() => {
+    if (!supabaseEnabled || !authenticated) return;
+    const sync = () => {
+      if (document.visibilityState === "visible") void syncNow();
+    };
+    sync();
+    const timer = window.setInterval(sync, 10000);
+    window.addEventListener("online", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("online", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [authenticated]);
+
+  async function handleLogout() {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+  }
+
+  if (!authChecked) {
+    return (
+      <div className="app">
+        <header className="topbar">
+          <div className="brand">
+            <Logo height={46} />
+          </div>
+        </header>
+        <main className="page">Carregando sessão...</main>
+      </div>
+    );
+  }
+
+  if (supabaseEnabled && !authenticated) {
+    return <LoginScreen onSuccess={() => setAuthenticated(true)} />;
+  }
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <Logo height={46} />
+        </div>
+        <nav className="nav" aria-label="Principal">
+          {ROUTES.map((r) => (
+            <a key={r.id} href={`#/${r.id}`} aria-current={route === r.id ? "page" : undefined}>
+              {r.icon}
+              {r.label}
+            </a>
+          ))}
+        </nav>
+        <div className="status" role="status">
+          <span className={online && !sync.error ? "dot" : "dot off"} />
+          <span title={sync.error ?? undefined}>
+            {!online
+              ? `Offline · ${sync.pending} para enviar`
+              : sync.error
+                ? `Erro ao sincronizar: ${sync.error}`
+                : sync.pending
+                  ? `Enviando ${sync.pending}...`
+                  : "Sincronizado"}
+          </span>
+          {supabaseEnabled && (
+            <button type="button" className="sair" onClick={handleLogout}>
+              Sair
+            </button>
+          )}
+        </div>
+      </header>
+      <main className="page">
+        {route === "vendas" && <Vendas />}
+        {route === "painel" && <Painel />}
+        {route === "balcao" && <Balcao />}
+        {route === "estoque" && <Estoque />}
+        {route === "contar" && <Contar />}
+      </main>
+    </div>
+  );
+}
+</file>
+
 <file path="src/styles.css">
 /* Paleta A: Oficina Moderna */
 :root {
@@ -2550,178 +2936,28 @@ html, body { overscroll-behavior: none; }
   .planilha.vendas .pl-row { grid-template-columns: 62px minmax(0, 1fr) 84px 46px; }
   .planilha.vendas .pl-row > :nth-child(3) { display: none; }
 }
-</file>
 
-<file path="src/App.tsx">
-import {useEffect, useState, useSyncExternalStore } from "react";
-import { Balcao } from "./screens/Balcao";
-import { Contar } from "./screens/Contar";
-import { Estoque } from "./screens/Estoque";
-import { supabase, supabaseEnabled } from "./supabase";
-import { getStatus, onStatus, syncNow } from "./data/sync";
-import { Painel } from "./screens/Painel";
-import { Vendas } from "./screens/Vendas";
-import { LoginScreen } from "./screens/Login";
-import { Logo } from "./Logo";
-import { loja } from "./loja";
-import { Icon } from "./ui";
-
-const ROUTES = [
-  { id: "balcao", label: "Balcão", icon: <Icon.Cart /> },
-  { id: "estoque", label: "Estoque", icon: <Icon.Box /> },
-  { id: "vendas", label: "Vendas", icon: <Icon.Receipt /> },
-  { id: "painel", label: "Painel", icon: <Icon.Chart /> },
-  { id: "contar", label: "Conferir", icon: <Icon.Scan /> },
-] as const;
-type RouteId = (typeof ROUTES)[number]["id"];
-
-const fromHash = (): RouteId => {
-  const h = window.location.hash.replace("#/", "");
-  return ROUTES.some((r) => r.id === h) ? (h as RouteId) : "balcao";
-};
-
-function useOnline() {
-  const [online, setOnline] = useState(navigator.onLine);
-  useEffect(() => {
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
-    window.addEventListener("online", on);
-    window.addEventListener("offline", off);
-    return () => {
-      window.removeEventListener("online", on);
-      window.removeEventListener("offline", off);
-    };
-  }, []);
-  return online;
-}
-
-export function App() {
-  const [route, setRoute] = useState<RouteId>(fromHash);
-  const online = useOnline();
-  const sync = useSyncExternalStore(onStatus, getStatus);
-  const [authChecked, setAuthChecked] = useState(!supabaseEnabled);
-  const [authenticated, setAuthenticated] = useState(!supabaseEnabled);
-
-  useEffect(() => {
-    document.title = loja.nome;
-    // o app sempre abre no Balcão, onde a loja vende
-    if (window.location.hash !== "#/balcao") window.history.replaceState(null, "", "#/balcao");
-    setRoute("balcao");
-  }, []);
-
-  useEffect(() => {
-    const onHash = () => setRoute(fromHash());
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, []);
-
-  useEffect(() => {
-    if (!supabaseEnabled || !supabase) {
-      setAuthenticated(true);
-      setAuthChecked(true);
-      return;
-    }
-
-    let active = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (!active) return;
-      setAuthenticated(Boolean(data.session));
-      setAuthChecked(true);
-    });
-
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!active) return;
-      setAuthenticated(Boolean(session));
-      setAuthChecked(true);
-    });
-
-    return () => {
-      active = false;
-      listener.subscription.unsubscribe();
-    };
-  }, []);
-
-  // Envia a fila e busca a nuvem ao entrar, ao voltar para o app e a cada 10 segundos
-  useEffect(() => {
-    if (!supabaseEnabled || !authenticated) return;
-    const sync = () => {
-      if (document.visibilityState === "visible") void syncNow();
-    };
-    sync();
-    const timer = window.setInterval(sync, 10000);
-    window.addEventListener("online", sync);
-    document.addEventListener("visibilitychange", sync);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("online", sync);
-      document.removeEventListener("visibilitychange", sync);
-    };
-  }, [authenticated]);
-
-  async function handleLogout() {
-    if (!supabase) return;
-    await supabase.auth.signOut();
-  }
-
-  if (!authChecked) {
-    return (
-      <div className="app">
-        <header className="topbar">
-          <div className="brand">
-            <Logo height={46} />
-          </div>
-        </header>
-        <main className="page">Carregando sessão...</main>
-      </div>
-    );
-  }
-
-  if (supabaseEnabled && !authenticated) {
-    return <LoginScreen onSuccess={() => setAuthenticated(true)} />;
-  }
-
-  return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <Logo height={46} />
-        </div>
-        <nav className="nav" aria-label="Principal">
-          {ROUTES.map((r) => (
-            <a key={r.id} href={`#/${r.id}`} aria-current={route === r.id ? "page" : undefined}>
-              {r.icon}
-              {r.label}
-            </a>
-          ))}
-        </nav>
-        <div className="status" role="status">
-          <span className={online && !sync.error ? "dot" : "dot off"} />
-          <span title={sync.error ?? undefined}>
-            {!online
-              ? `Offline · ${sync.pending} para enviar`
-              : sync.error
-                ? `Erro ao sincronizar: ${sync.error}`
-                : sync.pending
-                  ? `Enviando ${sync.pending}...`
-                  : "Sincronizado"}
-          </span>
-          {supabaseEnabled && (
-            <button type="button" className="sair" onClick={handleLogout}>
-              Sair
-            </button>
-          )}
-        </div>
-      </header>
-      <main className="page">
-        {route === "vendas" && <Vendas />}
-        {route === "painel" && <Painel />}
-        {route === "balcao" && <Balcao />}
-        {route === "estoque" && <Estoque />}
-        {route === "contar" && <Contar />}
-      </main>
-    </div>
-  );
-}
+/* Vendas: período, botão flutuante e números do dono */
+.seg { display: inline-flex; padding: 4px; gap: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; }
+.seg button { border: 0; background: none; height: 40px; padding: 0 18px; border-radius: 999px; font-weight: 600; color: var(--text-2); }
+.seg button[aria-pressed="true"] { background: var(--primary); color: #fff; }
+.card.destaque { border-top-color: var(--primary); }
+.card.destaque .value { font-size: 30px; }
+.var { font-size: 13px; font-weight: 700; }
+.var.up { color: var(--ok-fg); }
+.var.down { color: var(--out-fg); }
+.fab { position: fixed; right: 20px; bottom: 24px; z-index: 15; width: 56px; height: 56px; border-radius: 50%; border: 2px solid var(--accent);
+  background: var(--primary); color: #fff; display: grid; place-items: center; cursor: pointer; box-shadow: 0 10px 28px -6px rgba(0,0,0,.5); transition: transform .15s; }
+.fab:hover { transform: scale(1.06); }
+.fab:active { transform: scale(.95); }
+@media (max-width: 700px) { .fab { bottom: 92px; } }
+.sheet { max-height: 86vh; overflow: auto; }
+.sheet header { display: flex; justify-content: space-between; align-items: center; }
+.sheet h3 { margin: 18px 0 6px; font-size: 14px; color: var(--text-2); text-transform: uppercase; letter-spacing: .05em; }
+.linha-barra { display: grid; grid-template-columns: 74px 1fr auto; align-items: center; gap: 10px; padding: 6px 0; }
+.linha-barra i { height: 10px; background: var(--bg); border-radius: 99px; overflow: hidden; }
+.linha-barra u { display: block; height: 100%; background: var(--accent); border-radius: 99px; }
+@media (max-width: 700px) { .sheet { margin-bottom: 0; width: 100%; max-width: none; border-radius: 16px 16px 0 0; } }
 </file>
 
 <file path="src/store.ts">

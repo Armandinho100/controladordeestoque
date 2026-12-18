@@ -1,3 +1,4 @@
+
 import { useSyncExternalStore } from "react";
 import { seedParts } from "./domain/seed";
 import { applyCount, completeSale } from "./domain/stock";
@@ -23,6 +24,7 @@ export interface NewPartInput {
   stock: number;
   minStock?: number;
   applicationText?: string;
+  imageUrl?: string | null;
 }
 
 export interface UpdatePartInput {
@@ -35,6 +37,7 @@ export interface UpdatePartInput {
   stock: number;
   minStock: number;
   applicationText?: string;
+  imageUrl?: string | null;
 }
 
 const KEY = "autopecas:v1";
@@ -75,46 +78,60 @@ configureSync(
 );
 
 export const getState = () => state;
+
 export const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => listeners.delete(l);
 };
+
 export const useAppState = () => useSyncExternalStore(subscribe, getState);
 
 export const actions = {
   addToCart(partId: string) {
     const part = state.parts.find((p) => p.id === partId);
     if (!part) return;
+
     const inCart = state.cart[partId] ?? 0;
     if (inCart >= part.stock) return;
+
     commit({ ...state, cart: { ...state.cart, [partId]: inCart + 1 } });
   },
+
   decFromCart(partId: string) {
     const qty = (state.cart[partId] ?? 0) - 1;
     const cart = { ...state.cart };
+
     if (qty <= 0) delete cart[partId];
     else cart[partId] = qty;
+
     commit({ ...state, cart });
   },
+
   clearCart() {
     commit({ ...state, cart: {} });
   },
+
   finalizeSale(payment: PaymentMethod, prices?: Record<string, number>): Sale {
     const r = completeSale(state.parts, state.cart, payment, new Date(), prices);
+
     commit({
       parts: r.parts,
       cart: {},
       sales: [r.sale, ...state.sales],
       movements: [...r.movements, ...state.movements],
     });
+
     enqueue(upsert("sales", [saleRow(r.sale)]), upsert("movements", r.movements.map(movementRow)));
+
     return r.sale;
   },
+
   cancelSale(saleId: string): Sale {
     const sale = state.sales.find((s) => s.id === saleId);
     if (!sale) throw new Error("Venda não encontrada");
 
     const returnedByPart = new Map<string, number>();
+
     for (const line of sale.lines) {
       returnedByPart.set(line.partId, (returnedByPart.get(line.partId) ?? 0) + line.qty);
     }
@@ -125,6 +142,7 @@ export const actions = {
     });
 
     const at = new Date().toISOString();
+
     const cancelMovements: Movement[] = sale.lines.map((line) => ({
       id: uid("m"),
       at,
@@ -145,14 +163,24 @@ export const actions = {
 
     return sale;
   },
+
   recordCount(partId: string, counted: number) {
     const r = applyCount(state.parts, partId, counted);
-    commit({ ...state, parts: r.parts, movements: r.movement ? [r.movement, ...state.movements] : state.movements });
+
+    commit({
+      ...state,
+      parts: r.parts,
+      movements: r.movement ? [r.movement, ...state.movements] : state.movements,
+    });
+
     if (r.movement) enqueue(upsert("movements", [movementRow(r.movement)]));
   },
+
   addPart(input: NewPartInput): Part {
     const cleanName = input.name.trim();
+
     if (!cleanName) throw new Error("Informe o nome da peça");
+
     if (input.price < 0 || input.cost < 0 || !Number.isInteger(input.stock) || input.stock < 0) {
       throw new Error("Valores ou quantidade inválidos");
     }
@@ -174,8 +202,11 @@ export const actions = {
       price: input.price,
       stock: input.stock,
       minStock,
-      applications: appText ? [{ make: appText, model: "", yearFrom: 1990, yearTo: 2030 }] : [],
+      applications: appText
+        ? [{ make: appText, model: "", yearFrom: 1990, yearTo: 2030 }]
+        : [],
       equivalentIds: [],
+      imageUrl: input.imageUrl ?? undefined,
     };
 
     const entryMovement: Movement | undefined =
@@ -189,7 +220,9 @@ export const actions = {
           }
         : undefined;
 
-    const nextMovements = entryMovement ? [entryMovement, ...state.movements] : state.movements;
+    const nextMovements = entryMovement
+      ? [entryMovement, ...state.movements]
+      : state.movements;
 
     commit({
       ...state,
@@ -197,21 +230,31 @@ export const actions = {
       movements: nextMovements,
     });
 
-    enqueue(upsert("parts", [partRow(newPart)]), upsert("movements", entryMovement ? [movementRow(entryMovement)] : []));
+    enqueue(
+      upsert("parts", [partRow(newPart)]),
+      upsert("movements", entryMovement ? [movementRow(entryMovement)] : []),
+    );
+
     return newPart;
   },
+
   updatePart(partId: string, input: UpdatePartInput): Part {
-    const current = state.parts.find((p) => p.id === partId);
+    const current = state.parts.find((s) => s.id === partId);
     if (!current) throw new Error("Peça não encontrada");
+
     const cleanName = input.name.trim();
+
     if (!cleanName) throw new Error("Informe o nome da peça");
+
     if (input.price < 0 || input.cost < 0 || !Number.isInteger(input.stock) || input.stock < 0) {
       throw new Error("Valores ou quantidade inválidos");
     }
 
     const appText = input.applicationText?.trim();
+
     const updated: Part = {
       ...current,
+      imageUrl: input.imageUrl === undefined ? current.imageUrl : (input.imageUrl ?? undefined),
       name: cleanName,
       sku: (input.sku.trim() || current.sku).toUpperCase(),
       brand: input.brand.trim() || "Genérica",
@@ -226,6 +269,7 @@ export const actions = {
     };
 
     const nextCart = { ...state.cart };
+
     if (nextCart[partId] && nextCart[partId] > updated.stock) {
       if (updated.stock === 0) delete nextCart[partId];
       else nextCart[partId] = updated.stock;
@@ -233,6 +277,7 @@ export const actions = {
 
     // mudança de saldo na edição vira um ajuste registrado
     const delta = updated.stock - current.stock;
+
     const adjust: Movement[] = delta
       ? [{ id: uid("m"), at: new Date().toISOString(), partId, delta, reason: "inventario" }]
       : [];
@@ -244,32 +289,46 @@ export const actions = {
       movements: [...adjust, ...state.movements],
     });
 
-    enqueue(upsert("parts", [partRow(updated)]), upsert("movements", adjust.map(movementRow)));
+    enqueue(
+      upsert("parts", [partRow(updated)]),
+      upsert("movements", adjust.map(movementRow)),
+    );
+
     return updated;
   },
+
   deletePart(partId: string) {
     const nextCart = { ...state.cart };
     delete nextCart[partId];
+
     commit({
       ...state,
       parts: state.parts.filter((p) => p.id !== partId),
       cart: nextCart,
     });
+
     enqueue(remove("parts", partId));
   },
+
   addStockEntry(partId: string, qty: number, newPrice?: number) {
     const part = state.parts.find((p) => p.id === partId);
     if (!part) throw new Error("Peça não encontrada");
-    if (!Number.isInteger(qty) || qty <= 0) throw new Error("Quantidade de entrada deve ser maior que zero");
+
+    if (!Number.isInteger(qty) || qty <= 0) {
+      throw new Error("Quantidade de entrada deve ser maior que zero");
+    }
 
     let updatedTarget: Part | undefined;
+
     const updatedParts = state.parts.map((p) => {
       if (p.id !== partId) return p;
+
       updatedTarget = {
         ...p,
         stock: p.stock + qty,
         price: typeof newPrice === "number" && newPrice > 0 ? newPrice : p.price,
       };
+
       return updatedTarget;
     });
 
@@ -288,27 +347,36 @@ export const actions = {
     });
 
     if (updatedTarget) {
-      enqueue(upsert("parts", [partRow(updatedTarget)]), upsert("movements", [movementRow(mov)]));
+      enqueue(
+        upsert("parts", [partRow(updatedTarget)]),
+        upsert("movements", [movementRow(mov)]),
+      );
     }
   },
+
   importBackup(rawJson: string) {
     const parsed = JSON.parse(rawJson) as Partial<AppState>;
+
     if (!Array.isArray(parsed.parts)) {
       throw new Error("Arquivo de backup inválido: lista de peças ausente.");
     }
+
     const next: AppState = {
       parts: parsed.parts,
       cart: typeof parsed.cart === "object" && parsed.cart !== null ? parsed.cart : {},
       sales: Array.isArray(parsed.sales) ? parsed.sales : [],
       movements: Array.isArray(parsed.movements) ? parsed.movements : [],
     };
+
     commit(next);
     fullUpload(next);
   },
+
   clearCatalog() {
     commit({ parts: [], cart: {}, sales: [], movements: [] });
     enqueue(remove("movements"), remove("sales"), remove("parts"));
   },
+
   resetDemo() {
     commit({ parts: seedParts, cart: {}, sales: [], movements: [] });
     enqueue(remove("movements"), remove("sales"), remove("parts"));

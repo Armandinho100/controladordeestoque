@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { Part } from "../domain/types";
 import { actions } from "../store";
+import { supabase } from "../supabase";
 
 const num = (v: string) => Number(v.replace(",", ".")) || 0;
 const motos = (p?: Part) => p?.applications.map((a) => [a.make, a.model].filter(Boolean).join(" ")).join(", ") ?? "";
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-/** Cadastro e edição de peça: só o essencial à vista, o resto em "Mais detalhes". */
+/** Cadastro e edição de peça, com fotografia opcional armazenada no Supabase. */
 export function FormPeca({ part, onClose, onSaved }: {
   part?: Part;
   onClose: () => void;
   onSaved: (msg: string) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => { ref.current?.showModal(); }, []);
   const [f, setF] = useState({
     name: part?.name ?? "", sku: part?.sku ?? "", price: part ? String(part.price) : "", stock: part ? String(part.stock) : "1",
@@ -19,21 +23,74 @@ export function FormPeca({ part, onClose, onSaved }: {
     barcode: "", motos: motos(part),
   });
   const [erro, setErro] = useState("");
+  const [imageUrl, setImageUrl] = useState<string | null>(part?.imageUrl ?? null);
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [removePhoto, setRemovePhoto] = useState(false);
+  const [saving, setSaving] = useState(false);
   const set = (k: keyof typeof f) => (e: ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
 
-  const submit = (e: FormEvent) => {
+  const choosePhoto = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
+      setErro("Use uma imagem JPG, PNG ou WebP.");
+      e.target.value = "";
+      return;
+    }
+    if (file.size > MAX_IMAGE_SIZE) {
+      setErro("A imagem deve ter no máximo 5 MB.");
+      e.target.value = "";
+      return;
+    }
+    setErro("");
+    setPhoto(file);
+    setImageUrl(URL.createObjectURL(file));
+    setRemovePhoto(false);
+  };
+
+  const clearPhoto = () => {
+    setPhoto(null);
+    setImageUrl(null);
+    setRemovePhoto(true);
+    if (fileRef.current) fileRef.current.value = "";
+  };
+
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    setErro("");
+    setSaving(true);
     try {
+      let savedImageUrl: string | null | undefined = undefined;
+      if (photo) {
+        if (!supabase) throw new Error("Configure o Supabase para enviar fotos dos produtos.");
+        const extension = photo.type === "image/png" ? "png" : photo.type === "image/webp" ? "webp" : "jpg";
+        const filePath = `produtos/${crypto.randomUUID()}.${extension}`;
+        const { error: uploadError } = await supabase.storage.from("product-images").upload(filePath, photo, {
+          contentType: photo.type,
+          cacheControl: "3600",
+          upsert: false,
+        });
+        if (uploadError) throw new Error(`Falha ao enviar a foto: ${uploadError.message}`);
+        const { data } = supabase.storage.from("product-images").getPublicUrl(filePath);
+        savedImageUrl = data.publicUrl;
+      } else if (removePhoto) {
+        savedImageUrl = null;
+      }
+
       const base = {
         name: f.name, sku: f.sku, brand: f.brand, shelf: f.shelf, cost: num(f.cost), price: num(f.price),
         stock: Math.max(0, parseInt(f.stock, 10) || 0), minStock: Math.max(0, parseInt(f.min, 10) || 0),
         applicationText: f.motos,
+        ...(savedImageUrl !== undefined ? { imageUrl: savedImageUrl } : {}),
       };
       const saved = part ? actions.updatePart(part.id, base) : actions.addPart({ ...base, barcode: f.barcode });
       onSaved(`${saved.name} salva`);
       onClose();
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Não foi possível salvar");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -45,9 +102,25 @@ export function FormPeca({ part, onClose, onSaved }: {
   );
 
   return (
-    <dialog ref={ref} className="venda" onClose={onClose}>
+    <dialog ref={ref} className="venda form-peca" onClose={onClose}>
       <form onSubmit={submit}>
         <h2>{part ? "Editar peça" : "Nova peça"}</h2>
+        <section className="foto-produto-form" aria-label="Foto do produto">
+          <div className="foto-produto-preview">
+            {imageUrl ? <img src={imageUrl} alt="Prévia da foto do produto" /> : <span>Sem foto</span>}
+          </div>
+          <div className="foto-produto-controles">
+            <strong>Foto do produto</strong>
+            <small>JPG, PNG ou WebP · até 5 MB</small>
+            <div className="foto-produto-botoes">
+              <button type="button" className="btn" onClick={() => fileRef.current?.click()}>
+                {imageUrl ? "Trocar foto" : "Adicionar foto"}
+              </button>
+              {imageUrl && <button type="button" className="btn btn-foto-remover" onClick={clearPhoto}>Remover</button>}
+            </div>
+            <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={choosePhoto} />
+          </div>
+        </section>
         {campo("name", "Nome", { autoFocus: true, required: true })}
         <div className="duas">
           {campo("sku", "Código")}
@@ -64,7 +137,7 @@ export function FormPeca({ part, onClose, onSaved }: {
         {erro && <p className="alerta">{erro}</p>}
         <div className="acoes">
           <button type="button" className="btn" onClick={onClose}>Cancelar</button>
-          <button type="submit" className="pill">Salvar</button>
+          <button type="submit" className="pill" disabled={saving}>{saving ? "Salvando..." : "Salvar"}</button>
         </div>
       </form>
     </dialog>
