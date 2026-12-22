@@ -4,11 +4,12 @@ import type { Part } from "../domain/types";
 
 const num = (v: string) => Number(v.includes(",") ? v.replace(/\./g, "").replace(",", ".") : v);
 
-export function ConfirmarVenda({ lines, payment, onConfirm, onClose }: {
+export function ConfirmarVenda({ lines, payment, onConfirm, onClose, defaultTaxRate = 0 }: {
   lines: { part: Part; qty: number }[];
   payment: string;
   onConfirm: (prices: Record<string, number>) => void;
   onClose: () => void;
+  defaultTaxRate?: number;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [values, setValues] = useState<Record<string, string>>(() =>
@@ -19,7 +20,14 @@ export function ConfirmarVenda({ lines, payment, onConfirm, onClose }: {
   const items = lines.map((l) => ({ ...l, price: num(values[l.part.id] ?? "") }));
   const valid = items.every((i) => Number.isFinite(i.price) && i.price > 0);
   const total = round2(items.reduce((t, i) => t + (i.price || 0) * i.qty, 0));
-  const profit = round2(items.reduce((t, i) => t + ((i.price || 0) - i.part.cost) * i.qty, 0));
+  const estimatedTax = round2(items.reduce((t, i) => {
+    const rate = i.part.taxRate == null ? (defaultTaxRate ?? 0) : i.part.taxRate;
+    return t + (i.price || 0) * i.qty * rate / 100;
+  }, 0));
+  const profit = round2(items.reduce((t, i) => {
+    const rate = i.part.taxRate == null ? (defaultTaxRate ?? 0) : i.part.taxRate;
+    return t + ((i.price || 0) - i.part.cost) * i.qty - (i.price || 0) * i.qty * rate / 100;
+  }, 0));
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -51,6 +59,7 @@ export function ConfirmarVenda({ lines, payment, onConfirm, onClose }: {
         ))}
         <div className="resumo">
           <div><small>Total · {payment}</small><b>{brl(total)}</b></div>
+          <div><small>Imposto estimado (incluído no preço)</small><b>{brl(estimatedTax)}</b></div>
           <div className={profit < 0 ? "prejuizo" : "lucro"}>
             <small>{profit < 0 ? "Prejuízo" : "Lucro"}</small><b>{brl(Math.abs(profit))}</b>
           </div>

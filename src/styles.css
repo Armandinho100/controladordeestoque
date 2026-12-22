@@ -590,3 +590,11 @@ button, input, select { font: inherit; }
 .menu-portal-panel button.danger {
   color: var(--out-fg);
 }
+
+/* Configurações tributárias */
+.config-card { max-width: 760px; width: 100%; margin: 0 auto; padding: 24px; }
+.config-form { display: flex; flex-direction: column; gap: 14px; max-width: 520px; }
+.config-form h2 { margin: 8px 0 0; }
+.config-note { border-top: 1px solid var(--border); margin-top: 24px; padding-top: 18px; max-width: 620px; }
+.config-note p { margin: 8px 0 0; }
+.sucesso { color: #16834a; font-weight: 600; }

@@ -25,7 +25,7 @@ export const entre = (vendas: Sale[], de: Date, ate: Date) =>
 export function resumo(vendas: Sale[]) {
   const bruto = round2(vendas.reduce((t, s) => t + s.total, 0));
   const lucro = round2(
-    vendas.reduce((t, s) => t + s.lines.reduce((u, l) => u + (l.unitPrice - l.unitCost) * l.qty, 0), 0),
+    vendas.reduce((t, s) => t + s.lines.reduce((u, l) => u + (l.unitPrice - l.unitCost) * l.qty - (l.estimatedTax ?? 0), 0), 0),
   );
   return { bruto, qtd: vendas.length, ticket: vendas.length ? round2(bruto / vendas.length) : 0, lucro, margem: bruto ? lucro / bruto : 0 };
 }

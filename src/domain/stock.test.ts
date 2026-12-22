@@ -29,6 +29,20 @@ describe("completeSale", () => {
     expect(() => completeSale(seedParts, { p1: 1, p3: 1 }, "pix")).toThrow(InsufficientStockError);
   });
 
+  it("calcula imposto estimado dentro do preço sem aumentar o total", () => {
+    const r = completeSale(seedParts, { p1: 1 }, "pix", new Date("2026-12-13T12:00:00Z"), {}, 6);
+    expect(r.sale.total).toBe(seedParts.find((p) => p.id === "p1")!.price);
+    expect(r.sale.estimatedTax).toBeCloseTo(r.sale.total * 0.06, 2);
+    expect(r.sale.netProfit).toBeCloseTo(r.sale.total - seedParts.find((p) => p.id === "p1")!.cost - (r.sale.estimatedTax ?? 0), 2);
+  });
+
+  it("usa alíquota individual quando a peça tem exceção", () => {
+    const parts = seedParts.map((p) => p.id === "p1" ? { ...p, taxRate: 3 } : p);
+    const r = completeSale(parts, { p1: 1 }, "pix", new Date(), {}, 6);
+    expect(r.sale.lines[0].taxRate).toBe(3);
+    expect(r.sale.lines[0].estimatedTax).toBeCloseTo(r.sale.total * 0.03, 2);
+  });
+
   it("recusa venda vazia", () => {
     expect(() => completeSale(seedParts, {}, "pix")).toThrow();
   });

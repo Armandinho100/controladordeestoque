@@ -1,0 +1,16 @@
+ADRIAN MOTOS — ATUALIZAÇÃO DE ALÍQUOTA E FINALIZAÇÃO DE VENDA
+
+O que mudou:
+- Nova tela Configurações para definir a alíquota padrão da loja.
+- Campo opcional de alíquota própria em cada peça; vazio significa herdar a alíquota padrão.
+- Na confirmação da venda, o sistema estima o imposto sobre o preço final e mostra o valor estimado sem acrescentá-lo ao total cobrado do cliente.
+- O lucro exibido desconta custo e imposto estimado.
+- Validação de preço, quantidade e estoque antes de alterar o estado.
+- Mensagens de erro da finalização agora exibem a causa retornada pela validação, em vez de ocultar tudo numa mensagem genérica.
+
+IMPORTANTE — SUPABASE
+Antes de publicar, abra o SQL Editor do Supabase e execute o arquivo supabase-aliquota.sql para criar a coluna tax_rate. Sem essa migração, o Supabase rejeitará a sincronização dos produtos porque a coluna ainda não existe.
+
+A alíquota padrão é guardada no armazenamento local do navegador/dispositivo. A alíquota individual por peça é sincronizada com o Supabase após executar a migração.
+
+A tributação exibida é estimativa gerencial. Confirme com a contabilidade a alíquota aplicável ao regime e às operações da loja.

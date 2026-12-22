@@ -1,4 +1,3 @@
-
 import { useSyncExternalStore } from "react";
 import { seedParts } from "./domain/seed";
 import { applyCount, completeSale } from "./domain/stock";
@@ -10,6 +9,7 @@ export interface AppState {
   cart: Record<string, number>;
   sales: Sale[];
   movements: Movement[];
+  taxRate: number;
 }
 
 export interface NewPartInput {
@@ -25,6 +25,7 @@ export interface NewPartInput {
   minStock?: number;
   applicationText?: string;
   imageUrl?: string | null;
+  taxRate?: number | null;
 }
 
 export interface UpdatePartInput {
@@ -38,6 +39,7 @@ export interface UpdatePartInput {
   minStock: number;
   applicationText?: string;
   imageUrl?: string | null;
+  taxRate?: number | null;
 }
 
 const KEY = "autopecas:v1";
@@ -48,11 +50,20 @@ const uid = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${(seq++).
 function initial(): AppState {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw) as AppState;
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<AppState>;
+      return {
+        parts: Array.isArray(parsed.parts) ? parsed.parts : [],
+        cart: parsed.cart && typeof parsed.cart === "object" ? parsed.cart : {},
+        sales: Array.isArray(parsed.sales) ? parsed.sales : [],
+        movements: Array.isArray(parsed.movements) ? parsed.movements : [],
+        taxRate: Number.isFinite(parsed.taxRate) ? Math.min(100, Math.max(0, Number(parsed.taxRate))) : 0,
+      };
+    }
   } catch {
     /* armazenamento indisponível: começa do zero */
   }
-  return { parts: [], cart: {}, sales: [], movements: [] };
+  return { parts: [], cart: {}, sales: [], movements: [], taxRate: 0 };
 }
 
 let state: AppState = initial();
@@ -74,7 +85,7 @@ function commit(next: AppState) {
 
 configureSync(
   () => state,
-  (data) => commit({ ...data, cart: state.cart }),
+  (data) => commit({ ...data, cart: state.cart, taxRate: state.taxRate }),
 );
 
 export const getState = () => state;
@@ -111,10 +122,17 @@ export const actions = {
     commit({ ...state, cart: {} });
   },
 
+  setTaxRate(value: number) {
+    if (!Number.isFinite(value) || value < 0 || value > 100) throw new Error("A alíquota deve ficar entre 0% e 100%.");
+    commit({ ...state, taxRate: Math.round(value * 100) / 100 });
+  },
+
   finalizeSale(payment: PaymentMethod, prices?: Record<string, number>): Sale {
-    const r = completeSale(state.parts, state.cart, payment, new Date(), prices);
+    // Valida e calcula tudo antes de alterar o estado, evitando venda pela metade.
+    const r = completeSale(state.parts, state.cart, payment, new Date(), prices, state.taxRate);
 
     commit({
+      ...state,
       parts: r.parts,
       cart: {},
       sales: [r.sale, ...state.sales],
@@ -207,6 +225,7 @@ export const actions = {
         : [],
       equivalentIds: [],
       imageUrl: input.imageUrl ?? undefined,
+      taxRate: input.taxRate == null ? null : input.taxRate,
     };
 
     const entryMovement: Movement | undefined =
@@ -255,6 +274,7 @@ export const actions = {
     const updated: Part = {
       ...current,
       imageUrl: input.imageUrl === undefined ? current.imageUrl : (input.imageUrl ?? undefined),
+      taxRate: input.taxRate === undefined ? current.taxRate : input.taxRate,
       name: cleanName,
       sku: (input.sku.trim() || current.sku).toUpperCase(),
       brand: input.brand.trim() || "Genérica",
@@ -366,6 +386,7 @@ export const actions = {
       cart: typeof parsed.cart === "object" && parsed.cart !== null ? parsed.cart : {},
       sales: Array.isArray(parsed.sales) ? parsed.sales : [],
       movements: Array.isArray(parsed.movements) ? parsed.movements : [],
+      taxRate: Number.isFinite(parsed.taxRate) ? Math.min(100, Math.max(0, Number(parsed.taxRate))) : state.taxRate,
     };
 
     commit(next);
@@ -373,12 +394,12 @@ export const actions = {
   },
 
   clearCatalog() {
-    commit({ parts: [], cart: {}, sales: [], movements: [] });
+    commit({ ...state, parts: [], cart: {}, sales: [], movements: [] });
     enqueue(remove("movements"), remove("sales"), remove("parts"));
   },
 
   resetDemo() {
-    commit({ parts: seedParts, cart: {}, sales: [], movements: [] });
+    commit({ ...state, parts: seedParts, cart: {}, sales: [], movements: [] });
     enqueue(remove("movements"), remove("sales"), remove("parts"));
     fullUpload({ parts: seedParts, sales: [], movements: [] });
   },

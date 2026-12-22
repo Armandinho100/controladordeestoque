@@ -15,7 +15,7 @@ const PAYMENTS: { id: PaymentMethod; label: string }[] = [
 ];
 
 export function Balcao() {
-  const { parts, cart } = useAppState();
+  const { parts, cart, taxRate } = useAppState();
   const [query, setQuery] = useState("");
   const [onlyStock, setOnlyStock] = useState(false);
   const [payment, setPayment] = useState<PaymentMethod>("pix");
@@ -64,7 +64,8 @@ export function Balcao() {
       const sale = actions.finalizeSale(payment, prices);
       setToast({ text: `Venda de ${brl(sale.total)} concluída. Estoque atualizado.` });
     } catch (e) {
-      setToast({ text: e instanceof InsufficientStockError ? e.message : "Não foi possível concluir a venda.", error: true });
+      const message = e instanceof Error ? e.message : String(e);
+      setToast({ text: e instanceof InsufficientStockError ? e.message : `Falha ao finalizar: ${message}`, error: true });
     }
   };
   const finalizeRef = useRef(finalize);
@@ -211,6 +212,7 @@ export function Balcao() {
           payment={PAYMENTS.find((p) => p.id === payment)?.label ?? payment}
           onConfirm={confirmSale}
           onClose={() => setConfirming(false)}
+          defaultTaxRate={taxRate}
         />
       )}
 

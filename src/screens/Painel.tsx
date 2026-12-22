@@ -5,7 +5,7 @@ import type { Sale } from "../domain/types";
 
 const day = (d: Date | string) => new Date(d).toLocaleDateString("pt-BR");
 const profit = (sales: Sale[]) =>
-  sales.reduce((t, s) => t + s.lines.reduce((u, l) => u + (l.unitPrice - l.unitCost) * l.qty, 0), 0);
+  sales.reduce((t, s) => t + s.lines.reduce((u, l) => u + (l.unitPrice - l.unitCost) * l.qty - (l.estimatedTax ?? 0), 0), 0);
 const sum = (sales: Sale[]) => sales.reduce((t, s) => t + s.total, 0);
 
 export function Painel() {

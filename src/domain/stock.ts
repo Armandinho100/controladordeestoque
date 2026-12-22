@@ -36,6 +36,7 @@ export function completeSale(
   payment: PaymentMethod,
   now: Date = new Date(),
   prices: Record<string, number> = {},
+  defaultTaxRate = 0,
 ): SaleResult {
   const entries = Object.entries(cart).filter(([, qty]) => qty > 0);
   if (entries.length === 0) throw new Error("Venda sem itens");
@@ -45,8 +46,13 @@ export function completeSale(
   for (const [partId, qty] of entries) {
     const part = byId.get(partId);
     if (!part) throw new Error(`Peça não encontrada: ${partId}`);
+    if (!Number.isInteger(qty) || qty <= 0) throw new Error(`Quantidade inválida para ${part.name}`);
     if (part.stock < qty) throw new InsufficientStockError(partId, qty, part.stock);
-    lines.push({ partId, qty, unitPrice: prices[partId] ?? part.price, unitCost: part.cost });
+    const unitPrice = prices[partId] ?? part.price;
+    if (!Number.isFinite(unitPrice) || unitPrice <= 0) throw new Error(`Preço inválido para ${part.name}`);
+    const taxRate = part.taxRate == null ? defaultTaxRate : part.taxRate;
+    if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) throw new Error(`Alíquota inválida para ${part.name}`);
+    lines.push({ partId, qty, unitPrice: round2(unitPrice), unitCost: part.cost, taxRate, estimatedTax: round2(unitPrice * qty * taxRate / 100) });
   }
 
   const saleId = uid("v");
@@ -62,8 +68,10 @@ export function completeSale(
   const sold = new Map(lines.map((l) => [l.partId, l.qty]));
   const next = parts.map((p) => (sold.has(p.id) ? { ...p, stock: p.stock - (sold.get(p.id) as number) } : p));
   const total = round2(lines.reduce((s, l) => s + l.unitPrice * l.qty, 0));
+  const estimatedTax = round2(lines.reduce((s, l) => s + (l.estimatedTax ?? 0), 0));
+  const netProfit = round2(lines.reduce((s, l) => s + (l.unitPrice - l.unitCost) * l.qty - (l.estimatedTax ?? 0), 0));
 
-  return { parts: next, sale: { id: saleId, at, payment, lines, total }, movements };
+  return { parts: next, sale: { id: saleId, at, payment, lines, total, estimatedTax, netProfit }, movements };
 }
 
 /** Ajuste de inventário: o saldo contado vira o saldo do sistema. */

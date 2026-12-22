@@ -22,6 +22,8 @@ export interface Part {
   shelf: string;
   cost: number;
   price: number;
+  /** null/undefined herda a alíquota padrão da loja; número sobrescreve. */
+  taxRate?: number | null;
   stock: number;
   /** Abaixo ou igual a este saldo o item aparece como "baixo". */
   minStock: number;
@@ -39,6 +41,8 @@ export interface SaleLine {
   qty: number;
   unitPrice: number;
   unitCost: number;
+  taxRate?: number;
+  estimatedTax?: number;
 }
 
 export interface Sale {
@@ -47,6 +51,8 @@ export interface Sale {
   payment: PaymentMethod;
   lines: SaleLine[];
   total: number;
+  estimatedTax?: number;
+  netProfit?: number;
 }
 
 export interface Movement {

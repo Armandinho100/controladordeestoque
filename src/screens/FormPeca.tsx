@@ -20,7 +20,7 @@ export function FormPeca({ part, onClose, onSaved }: {
   const [f, setF] = useState({
     name: part?.name ?? "", sku: part?.sku ?? "", price: part ? String(part.price) : "", stock: part ? String(part.stock) : "1",
     brand: part?.brand ?? "", shelf: part?.shelf ?? "", cost: part ? String(part.cost) : "", min: part ? String(part.minStock) : "2",
-    barcode: "", motos: motos(part),
+    taxRate: part?.taxRate == null ? "" : String(part.taxRate), barcode: "", motos: motos(part),
   });
   const [erro, setErro] = useState("");
   const [imageUrl, setImageUrl] = useState<string | null>(part?.imageUrl ?? null);
@@ -81,7 +81,7 @@ export function FormPeca({ part, onClose, onSaved }: {
       const base = {
         name: f.name, sku: f.sku, brand: f.brand, shelf: f.shelf, cost: num(f.cost), price: num(f.price),
         stock: Math.max(0, parseInt(f.stock, 10) || 0), minStock: Math.max(0, parseInt(f.min, 10) || 0),
-        applicationText: f.motos,
+        taxRate: f.taxRate.trim() === "" ? null : num(f.taxRate), applicationText: f.motos,
         ...(savedImageUrl !== undefined ? { imageUrl: savedImageUrl } : {}),
       };
       const saved = part ? actions.updatePart(part.id, base) : actions.addPart({ ...base, barcode: f.barcode });
@@ -132,6 +132,8 @@ export function FormPeca({ part, onClose, onSaved }: {
           <div className="duas">{campo("brand", "Marca")}{campo("shelf", "Local")}</div>
           <div className="duas">{campo("cost", "Custo R$", { inputMode: "decimal" })}{campo("min", "Avisar abaixo de", { inputMode: "numeric" })}</div>
           {!part && campo("barcode", "Código de barras")}
+          <div className="duas">{campo("taxRate", "Alíquota própria (%)", { inputMode: "decimal", placeholder: "Usar padrão da loja" })}</div>
+          <small className="muted">Deixe vazio para herdar a alíquota padrão configurada pela loja.</small>
           {campo("motos", "Serve em (motos)", { placeholder: "CG 160, Titan 150" })}
         </details>
         {erro && <p className="alerta">{erro}</p>}
