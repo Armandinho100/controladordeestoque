@@ -288,6 +288,7 @@ tbody tr:hover { background: color-mix(in srgb, var(--accent) 6%, transparent); 
 .menu summary:hover { background: var(--bg); }
 .menu > div { position: absolute; right: 0; top: 42px; z-index: 5; width: 230px; display: grid; gap: 4px; padding: 8px;
   background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 30px rgba(0,0,0,.25); }
+.menu.menu-up > div { top: auto; bottom: 42px; }
 .menu small { color: var(--text-2); padding: 4px 8px; }
 .menu button { border: 0; background: none; text-align: left; padding: 10px; border-radius: 6px; }
 .menu button:hover { background: var(--bg); }

@@ -41,7 +41,18 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
                     if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.removeAttribute("open");
                   }}
                 >
-                  <summary aria-label={`Ações de ${p.name}`} onClick={(e) => e.currentTarget.focus()}>⋮</summary>
+                  <summary
+                    aria-label={`Ações de ${p.name}`}
+                    onClick={(e) => {
+                      e.currentTarget.focus();
+                      const menu = e.currentTarget.closest("details");
+                      if (!menu) return;
+                      const rect = menu.getBoundingClientRect();
+                      const alturaMenu = 150;
+                      const espacoAbaixo = window.innerHeight - rect.bottom;
+                      menu.classList.toggle("menu-up", espacoAbaixo < alturaMenu && rect.top > alturaMenu);
+                    }}
+                  >⋮</summary>
                   <div>
                     <small>Custo {brl(p.cost)} · margem {marginPct(p.price, p.cost).toLocaleString("pt-BR")}%</small>
                     <button onClick={(e) => { close(e.currentTarget); onEdit?.(p); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Editar</button>
