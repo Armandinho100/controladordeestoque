@@ -2102,67 +2102,6 @@ export function Logo({ height = 46 }: { height?: number }) {
 }
 </file>
 
-<file path="src/screens/ListaPecas.tsx">
-import type { ReactNode } from "react";
-import { brl, marginPct, stockLevel } from "../domain/stock";
-import type { Part } from "../domain/types";
-
-export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
-  rows: Part[];
-  onEdit?: (p: Part) => void;
-  onDelete?: (p: Part) => void;
-  /** Se informado, mostra este botão no lugar do menu ⋮ (usado no Balcão). */
-  renderAction?: (p: Part) => ReactNode;
-}) {
-  const close = (el: HTMLElement) => el.closest("details")?.removeAttribute("open");
-
-  return (
-    <div className={`planilha ${renderAction ? "" : "com-menu"}`} role="table" aria-label="Lista de peças">
-      <div className="pl-row pl-head" role="row">
-        <span className="pl-n">#</span><span className="pl-foto-col">Foto</span><span>Peça</span><span className="pl-local">Local</span>
-        <span className="pl-qtd">Qtd.</span><span className="pl-preco">Preço</span><span />
-      </div>
-      {rows.map((p, i) => {
-        const level = stockLevel(p);
-        const moto = p.applications.map((a) => `${a.make} ${a.model}`.trim()).filter(Boolean).join(", ");
-        return (
-          <div className="pl-row" role="row" key={p.id}>
-            <span className="pl-n">{i + 1}</span>
-            <span className="pl-foto-col">
-              {p.imageUrl ? <img className="produto-thumb" src={p.imageUrl} alt={`Foto de ${p.name}`} loading="lazy" /> : <span className="produto-thumb produto-thumb-vazio" aria-label="Sem foto">—</span>}
-            </span>
-            <div className="pl-nome">
-              <strong>{p.name}</strong>
-              <small>{[p.brand, p.sku, moto].filter(Boolean).join(" · ")}</small>
-            </div>
-            <span className="pl-local">{p.shelf}</span>
-            <span className={`pl-qtd ${level}`}>{p.stock}</span>
-            <span className="pl-preco">{brl(p.price)}</span>
-            <div className="pl-acao">
-              {renderAction ? renderAction(p) : (
-                <details
-                  className="menu"
-                  onBlur={(e) => {
-                    if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.removeAttribute("open");
-                  }}
-                >
-                  <summary aria-label={`Ações de ${p.name}`} onClick={(e) => e.currentTarget.focus()}>⋮</summary>
-                  <div>
-                    <small>Custo {brl(p.cost)} · margem {marginPct(p.price, p.cost).toLocaleString("pt-BR")}%</small>
-                    <button onClick={(e) => { close(e.currentTarget); onEdit?.(p); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Editar</button>
-                    <button className="danger" onClick={(e) => { close(e.currentTarget); onDelete?.(p); }}>Excluir</button>
-                  </div>
-                </details>
-              )}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-</file>
-
 <file path="index.html">
 <!doctype html>
 <html lang="pt-BR">
@@ -2553,6 +2492,106 @@ export function Estoque() {
 }
 </file>
 
+<file path="src/screens/ListaPecas.tsx">
+import { useEffect, useState, type ReactNode } from "react";
+import { brl, marginPct, stockLevel } from "../domain/stock";
+import type { Part } from "../domain/types";
+
+export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
+  rows: Part[];
+  onEdit?: (p: Part) => void;
+  onDelete?: (p: Part) => void;
+  /** Se informado, mostra este botão no lugar do menu ⋮ (usado no Balcão). */
+  renderAction?: (p: Part) => ReactNode;
+}) {
+  const [imagemAberta, setImagemAberta] = useState<{ url: string; nome: string } | null>(null);
+
+  useEffect(() => {
+    if (!imagemAberta) return;
+    const fecharEsc = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setImagemAberta(null);
+    };
+    window.addEventListener("keydown", fecharEsc);
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", fecharEsc);
+      document.body.style.overflow = "";
+    };
+  }, [imagemAberta]);
+
+  const close = (el: HTMLElement) => el.closest("details")?.removeAttribute("open");
+
+  return (
+    <div className={`planilha ${renderAction ? "" : "com-menu"}`} role="table" aria-label="Lista de peças">
+      <div className="pl-row pl-head" role="row">
+        <span className="pl-n">#</span><span className="pl-foto-col">Foto</span><span>Peça</span><span className="pl-local">Local</span>
+        <span className="pl-qtd">Qtd.</span><span className="pl-preco">Preço</span><span />
+      </div>
+      {rows.map((p, i) => {
+        const level = stockLevel(p);
+        const moto = p.applications.map((a) => `${a.make} ${a.model}`.trim()).filter(Boolean).join(", ");
+        return (
+          <div className="pl-row" role="row" key={p.id}>
+            <span className="pl-n">{i + 1}</span>
+            <span className="pl-foto-col">
+              {p.imageUrl ? (
+                <button
+                  type="button"
+                  className="produto-thumb-trigger"
+                  aria-label={`Ampliar foto de ${p.name}`}
+                  onClick={() => setImagemAberta({ url: p.imageUrl!, nome: p.name })}
+                >
+                  <img className="produto-thumb" src={p.imageUrl} alt={`Foto de ${p.name}`} loading="lazy" />
+                </button>
+              ) : <span className="produto-thumb produto-thumb-vazio" aria-label="Sem foto">—</span>}
+            </span>
+            <div className="pl-nome">
+              <strong>{p.name}</strong>
+              <small>{[p.brand, p.sku, moto].filter(Boolean).join(" · ")}</small>
+            </div>
+            <span className="pl-local">{p.shelf}</span>
+            <span className={`pl-qtd ${level}`}>{p.stock}</span>
+            <span className="pl-preco">{brl(p.price)}</span>
+            <div className="pl-acao">
+              {renderAction ? renderAction(p) : (
+                <details
+                  className="menu"
+                  onBlur={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.removeAttribute("open");
+                  }}
+                >
+                  <summary aria-label={`Ações de ${p.name}`} onClick={(e) => e.currentTarget.focus()}>⋮</summary>
+                  <div>
+                    <small>Custo {brl(p.cost)} · margem {marginPct(p.price, p.cost).toLocaleString("pt-BR")}%</small>
+                    <button onClick={(e) => { close(e.currentTarget); onEdit?.(p); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Editar</button>
+                    <button className="danger" onClick={(e) => { close(e.currentTarget); onDelete?.(p); }}>Excluir</button>
+                  </div>
+                </details>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      {imagemAberta && (
+        <div
+          className="produto-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Foto ampliada: ${imagemAberta.nome}`}
+          onClick={() => setImagemAberta(null)}
+        >
+          <button type="button" className="produto-lightbox-fechar" onClick={() => setImagemAberta(null)} aria-label="Fechar imagem">×</button>
+          <div className="produto-lightbox-conteudo" onClick={(event) => event.stopPropagation()}>
+            <img src={imagemAberta.url} alt={`Foto ampliada de ${imagemAberta.nome}`} />
+            <strong>{imagemAberta.nome}</strong>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+</file>
+
 <file path="src/App.tsx">
 import {useEffect, useState, useSyncExternalStore } from "react";
 import { Balcao } from "./screens/Balcao";
@@ -2723,6 +2762,393 @@ export function App() {
     </div>
   );
 }
+</file>
+
+<file path="src/store.ts">
+import { useSyncExternalStore } from "react";
+import { seedParts } from "./domain/seed";
+import { applyCount, completeSale } from "./domain/stock";
+import type { Movement, Part, PaymentMethod, Sale } from "./domain/types";
+import { configureSync, enqueue, fullUpload, movementRow, partRow, remove, saleRow, upsert } from "./data/sync";
+
+export interface AppState {
+  parts: Part[];
+  cart: Record<string, number>;
+  sales: Sale[];
+  movements: Movement[];
+}
+
+export interface NewPartInput {
+  name: string;
+  sku?: string;
+  brand?: string;
+  barcode?: string;
+  oem?: string[];
+  shelf?: string;
+  cost: number;
+  price: number;
+  stock: number;
+  minStock?: number;
+  applicationText?: string;
+  imageUrl?: string | null;
+}
+
+export interface UpdatePartInput {
+  name: string;
+  sku: string;
+  brand: string;
+  shelf: string;
+  cost: number;
+  price: number;
+  stock: number;
+  minStock: number;
+  applicationText?: string;
+  imageUrl?: string | null;
+}
+
+const KEY = "autopecas:v1";
+
+let seq = 0;
+const uid = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${(seq++).toString(36)}`;
+
+function initial(): AppState {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) return JSON.parse(raw) as AppState;
+  } catch {
+    /* armazenamento indisponível: começa do zero */
+  }
+  return { parts: [], cart: {}, sales: [], movements: [] };
+}
+
+let state: AppState = initial();
+const listeners = new Set<() => void>();
+
+function saveLocal(next: AppState) {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next));
+  } catch {
+    /* sem espaço ou bloqueado: segue só em memória */
+  }
+}
+
+function commit(next: AppState) {
+  state = next;
+  saveLocal(state);
+  listeners.forEach((l) => l());
+}
+
+configureSync(
+  () => state,
+  (data) => commit({ ...data, cart: state.cart }),
+);
+
+export const getState = () => state;
+
+export const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => listeners.delete(l);
+};
+
+export const useAppState = () => useSyncExternalStore(subscribe, getState);
+
+export const actions = {
+  addToCart(partId: string) {
+    const part = state.parts.find((p) => p.id === partId);
+    if (!part) return;
+
+    const inCart = state.cart[partId] ?? 0;
+    if (inCart >= part.stock) return;
+
+    commit({ ...state, cart: { ...state.cart, [partId]: inCart + 1 } });
+  },
+
+  decFromCart(partId: string) {
+    const qty = (state.cart[partId] ?? 0) - 1;
+    const cart = { ...state.cart };
+
+    if (qty <= 0) delete cart[partId];
+    else cart[partId] = qty;
+
+    commit({ ...state, cart });
+  },
+
+  clearCart() {
+    commit({ ...state, cart: {} });
+  },
+
+  finalizeSale(payment: PaymentMethod, prices?: Record<string, number>): Sale {
+    const r = completeSale(state.parts, state.cart, payment, new Date(), prices);
+
+    commit({
+      parts: r.parts,
+      cart: {},
+      sales: [r.sale, ...state.sales],
+      movements: [...r.movements, ...state.movements],
+    });
+
+    enqueue(upsert("sales", [saleRow(r.sale)]), upsert("movements", r.movements.map(movementRow)));
+
+    return r.sale;
+  },
+
+  cancelSale(saleId: string): Sale {
+    const sale = state.sales.find((s) => s.id === saleId);
+    if (!sale) throw new Error("Venda não encontrada");
+
+    const returnedByPart = new Map<string, number>();
+
+    for (const line of sale.lines) {
+      returnedByPart.set(line.partId, (returnedByPart.get(line.partId) ?? 0) + line.qty);
+    }
+
+    const nextParts = state.parts.map((p) => {
+      const addQty = returnedByPart.get(p.id) ?? 0;
+      return addQty > 0 ? { ...p, stock: p.stock + addQty } : p;
+    });
+
+    const at = new Date().toISOString();
+
+    const cancelMovements: Movement[] = sale.lines.map((line) => ({
+      id: uid("m"),
+      at,
+      partId: line.partId,
+      delta: line.qty,
+      reason: "entrada",
+      ref: `estorno:${sale.id}`,
+    }));
+
+    commit({
+      ...state,
+      parts: nextParts,
+      sales: state.sales.filter((s) => s.id !== saleId),
+      movements: [...cancelMovements, ...state.movements],
+    });
+
+    enqueue(upsert("movements", cancelMovements.map(movementRow)), remove("sales", sale.id));
+
+    return sale;
+  },
+
+  recordCount(partId: string, counted: number) {
+    const r = applyCount(state.parts, partId, counted);
+
+    commit({
+      ...state,
+      parts: r.parts,
+      movements: r.movement ? [r.movement, ...state.movements] : state.movements,
+    });
+
+    if (r.movement) enqueue(upsert("movements", [movementRow(r.movement)]));
+  },
+
+  addPart(input: NewPartInput): Part {
+    const cleanName = input.name.trim();
+
+    if (!cleanName) throw new Error("Informe o nome da peça");
+
+    if (input.price < 0 || input.cost < 0 || !Number.isInteger(input.stock) || input.stock < 0) {
+      throw new Error("Valores ou quantidade inválidos");
+    }
+
+    const id = uid("p");
+    const sku = (input.sku?.trim() || `PEC-${state.parts.length + 101}`).toUpperCase();
+    const minStock = input.minStock !== undefined && input.minStock >= 0 ? Math.floor(input.minStock) : 2;
+    const appText = input.applicationText?.trim();
+
+    const newPart: Part = {
+      id,
+      sku,
+      name: cleanName,
+      brand: input.brand?.trim() || "Genérica",
+      oem: (input.oem ?? []).filter(Boolean),
+      barcode: input.barcode?.trim() || undefined,
+      shelf: input.shelf?.trim().toUpperCase() || "A1",
+      cost: input.cost,
+      price: input.price,
+      stock: input.stock,
+      minStock,
+      applications: appText
+        ? [{ make: appText, model: "", yearFrom: 1990, yearTo: 2030 }]
+        : [],
+      equivalentIds: [],
+      imageUrl: input.imageUrl ?? undefined,
+    };
+
+    const entryMovement: Movement | undefined =
+      input.stock > 0
+        ? {
+            id: uid("m"),
+            at: new Date().toISOString(),
+            partId: id,
+            delta: input.stock,
+            reason: "entrada",
+          }
+        : undefined;
+
+    const nextMovements = entryMovement
+      ? [entryMovement, ...state.movements]
+      : state.movements;
+
+    commit({
+      ...state,
+      parts: [newPart, ...state.parts],
+      movements: nextMovements,
+    });
+
+    enqueue(
+      upsert("parts", [partRow(newPart)]),
+      upsert("movements", entryMovement ? [movementRow(entryMovement)] : []),
+    );
+
+    return newPart;
+  },
+
+  updatePart(partId: string, input: UpdatePartInput): Part {
+    const current = state.parts.find((s) => s.id === partId);
+    if (!current) throw new Error("Peça não encontrada");
+
+    const cleanName = input.name.trim();
+
+    if (!cleanName) throw new Error("Informe o nome da peça");
+
+    if (input.price < 0 || input.cost < 0 || !Number.isInteger(input.stock) || input.stock < 0) {
+      throw new Error("Valores ou quantidade inválidos");
+    }
+
+    const appText = input.applicationText?.trim();
+
+    const updated: Part = {
+      ...current,
+      imageUrl: input.imageUrl === undefined ? current.imageUrl : (input.imageUrl ?? undefined),
+      name: cleanName,
+      sku: (input.sku.trim() || current.sku).toUpperCase(),
+      brand: input.brand.trim() || "Genérica",
+      shelf: (input.shelf.trim() || current.shelf).toUpperCase(),
+      cost: input.cost,
+      price: input.price,
+      stock: input.stock,
+      minStock: Math.max(0, Math.floor(input.minStock)),
+      applications: appText
+        ? [{ make: appText, model: "", yearFrom: 1990, yearTo: 2030 }]
+        : current.applications,
+    };
+
+    const nextCart = { ...state.cart };
+
+    if (nextCart[partId] && nextCart[partId] > updated.stock) {
+      if (updated.stock === 0) delete nextCart[partId];
+      else nextCart[partId] = updated.stock;
+    }
+
+    // mudança de saldo na edição vira um ajuste registrado
+    const delta = updated.stock - current.stock;
+
+    const adjust: Movement[] = delta
+      ? [{ id: uid("m"), at: new Date().toISOString(), partId, delta, reason: "inventario" }]
+      : [];
+
+    commit({
+      ...state,
+      parts: state.parts.map((p) => (p.id === partId ? updated : p)),
+      cart: nextCart,
+      movements: [...adjust, ...state.movements],
+    });
+
+    enqueue(
+      upsert("parts", [partRow(updated)]),
+      upsert("movements", adjust.map(movementRow)),
+    );
+
+    return updated;
+  },
+
+  deletePart(partId: string) {
+    const nextCart = { ...state.cart };
+    delete nextCart[partId];
+
+    commit({
+      ...state,
+      parts: state.parts.filter((p) => p.id !== partId),
+      cart: nextCart,
+    });
+
+    enqueue(remove("parts", partId));
+  },
+
+  addStockEntry(partId: string, qty: number, newPrice?: number) {
+    const part = state.parts.find((p) => p.id === partId);
+    if (!part) throw new Error("Peça não encontrada");
+
+    if (!Number.isInteger(qty) || qty <= 0) {
+      throw new Error("Quantidade de entrada deve ser maior que zero");
+    }
+
+    let updatedTarget: Part | undefined;
+
+    const updatedParts = state.parts.map((p) => {
+      if (p.id !== partId) return p;
+
+      updatedTarget = {
+        ...p,
+        stock: p.stock + qty,
+        price: typeof newPrice === "number" && newPrice > 0 ? newPrice : p.price,
+      };
+
+      return updatedTarget;
+    });
+
+    const mov: Movement = {
+      id: uid("m"),
+      at: new Date().toISOString(),
+      partId,
+      delta: qty,
+      reason: "entrada",
+    };
+
+    commit({
+      ...state,
+      parts: updatedParts,
+      movements: [mov, ...state.movements],
+    });
+
+    if (updatedTarget) {
+      enqueue(
+        upsert("parts", [partRow(updatedTarget)]),
+        upsert("movements", [movementRow(mov)]),
+      );
+    }
+  },
+
+  importBackup(rawJson: string) {
+    const parsed = JSON.parse(rawJson) as Partial<AppState>;
+
+    if (!Array.isArray(parsed.parts)) {
+      throw new Error("Arquivo de backup inválido: lista de peças ausente.");
+    }
+
+    const next: AppState = {
+      parts: parsed.parts,
+      cart: typeof parsed.cart === "object" && parsed.cart !== null ? parsed.cart : {},
+      sales: Array.isArray(parsed.sales) ? parsed.sales : [],
+      movements: Array.isArray(parsed.movements) ? parsed.movements : [],
+    };
+
+    commit(next);
+    fullUpload(next);
+  },
+
+  clearCatalog() {
+    commit({ parts: [], cart: {}, sales: [], movements: [] });
+    enqueue(remove("movements"), remove("sales"), remove("parts"));
+  },
+
+  resetDemo() {
+    commit({ parts: seedParts, cart: {}, sales: [], movements: [] });
+    enqueue(remove("movements"), remove("sales"), remove("parts"));
+    fullUpload({ parts: seedParts, sales: [], movements: [] });
+  },
+};
 </file>
 
 <file path="src/styles.css">
@@ -3131,393 +3557,88 @@ button, input, select { font: inherit; }
   .foto-produto-preview { width: 88px; height: 88px; flex-basis: 88px; }
   .foto-produto-botoes .btn { min-height: 38px; padding: 0 10px; font-size: 12px; }
 }
-</file>
 
-<file path="src/store.ts">
-import { useSyncExternalStore } from "react";
-import { seedParts } from "./domain/seed";
-import { applyCount, completeSale } from "./domain/stock";
-import type { Movement, Part, PaymentMethod, Sale } from "./domain/types";
-import { configureSync, enqueue, fullUpload, movementRow, partRow, remove, saleRow, upsert } from "./data/sync";
 
-export interface AppState {
-  parts: Part[];
-  cart: Record<string, number>;
-  sales: Sale[];
-  movements: Movement[];
+/* Fotos das peças: ampliação ao passar o mouse ou pressionar no celular */
+.produto-thumb-trigger {
+  display: grid;
+  place-items: center;
+  width: 62px;
+  height: 62px;
+  padding: 0;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  cursor: zoom-in;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
-
-export interface NewPartInput {
-  name: string;
-  sku?: string;
-  brand?: string;
-  barcode?: string;
-  oem?: string[];
-  shelf?: string;
-  cost: number;
-  price: number;
-  stock: number;
-  minStock?: number;
-  applicationText?: string;
-  imageUrl?: string | null;
+.produto-thumb-trigger .produto-thumb {
+  transition: transform .2s ease, box-shadow .2s ease;
+  transform-origin: center;
 }
-
-export interface UpdatePartInput {
-  name: string;
-  sku: string;
-  brand: string;
-  shelf: string;
-  cost: number;
-  price: number;
-  stock: number;
-  minStock: number;
-  applicationText?: string;
-  imageUrl?: string | null;
-}
-
-const KEY = "autopecas:v1";
-
-let seq = 0;
-const uid = (prefix: string) => `${prefix}_${Date.now().toString(36)}_${(seq++).toString(36)}`;
-
-function initial(): AppState {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw) as AppState;
-  } catch {
-    /* armazenamento indisponível: começa do zero */
-  }
-  return { parts: [], cart: {}, sales: [], movements: [] };
-}
-
-let state: AppState = initial();
-const listeners = new Set<() => void>();
-
-function saveLocal(next: AppState) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(next));
-  } catch {
-    /* sem espaço ou bloqueado: segue só em memória */
+@media (hover: hover) and (pointer: fine) {
+  .produto-thumb-trigger:hover { position: relative; z-index: 8; }
+  .produto-thumb-trigger:hover .produto-thumb {
+    transform: scale(2.15);
+    box-shadow: 0 8px 28px rgba(0,0,0,.28);
   }
 }
-
-function commit(next: AppState) {
-  state = next;
-  saveLocal(state);
-  listeners.forEach((l) => l());
+.produto-thumb-trigger:active .produto-thumb { transform: scale(1.18); }
+.produto-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(0,0,0,.88);
+  animation: produto-lightbox-entrada .16s ease-out;
 }
-
-configureSync(
-  () => state,
-  (data) => commit({ ...data, cart: state.cart }),
-);
-
-export const getState = () => state;
-
-export const subscribe = (l: () => void) => {
-  listeners.add(l);
-  return () => listeners.delete(l);
-};
-
-export const useAppState = () => useSyncExternalStore(subscribe, getState);
-
-export const actions = {
-  addToCart(partId: string) {
-    const part = state.parts.find((p) => p.id === partId);
-    if (!part) return;
-
-    const inCart = state.cart[partId] ?? 0;
-    if (inCart >= part.stock) return;
-
-    commit({ ...state, cart: { ...state.cart, [partId]: inCart + 1 } });
-  },
-
-  decFromCart(partId: string) {
-    const qty = (state.cart[partId] ?? 0) - 1;
-    const cart = { ...state.cart };
-
-    if (qty <= 0) delete cart[partId];
-    else cart[partId] = qty;
-
-    commit({ ...state, cart });
-  },
-
-  clearCart() {
-    commit({ ...state, cart: {} });
-  },
-
-  finalizeSale(payment: PaymentMethod, prices?: Record<string, number>): Sale {
-    const r = completeSale(state.parts, state.cart, payment, new Date(), prices);
-
-    commit({
-      parts: r.parts,
-      cart: {},
-      sales: [r.sale, ...state.sales],
-      movements: [...r.movements, ...state.movements],
-    });
-
-    enqueue(upsert("sales", [saleRow(r.sale)]), upsert("movements", r.movements.map(movementRow)));
-
-    return r.sale;
-  },
-
-  cancelSale(saleId: string): Sale {
-    const sale = state.sales.find((s) => s.id === saleId);
-    if (!sale) throw new Error("Venda não encontrada");
-
-    const returnedByPart = new Map<string, number>();
-
-    for (const line of sale.lines) {
-      returnedByPart.set(line.partId, (returnedByPart.get(line.partId) ?? 0) + line.qty);
-    }
-
-    const nextParts = state.parts.map((p) => {
-      const addQty = returnedByPart.get(p.id) ?? 0;
-      return addQty > 0 ? { ...p, stock: p.stock + addQty } : p;
-    });
-
-    const at = new Date().toISOString();
-
-    const cancelMovements: Movement[] = sale.lines.map((line) => ({
-      id: uid("m"),
-      at,
-      partId: line.partId,
-      delta: line.qty,
-      reason: "entrada",
-      ref: `estorno:${sale.id}`,
-    }));
-
-    commit({
-      ...state,
-      parts: nextParts,
-      sales: state.sales.filter((s) => s.id !== saleId),
-      movements: [...cancelMovements, ...state.movements],
-    });
-
-    enqueue(upsert("movements", cancelMovements.map(movementRow)), remove("sales", sale.id));
-
-    return sale;
-  },
-
-  recordCount(partId: string, counted: number) {
-    const r = applyCount(state.parts, partId, counted);
-
-    commit({
-      ...state,
-      parts: r.parts,
-      movements: r.movement ? [r.movement, ...state.movements] : state.movements,
-    });
-
-    if (r.movement) enqueue(upsert("movements", [movementRow(r.movement)]));
-  },
-
-  addPart(input: NewPartInput): Part {
-    const cleanName = input.name.trim();
-
-    if (!cleanName) throw new Error("Informe o nome da peça");
-
-    if (input.price < 0 || input.cost < 0 || !Number.isInteger(input.stock) || input.stock < 0) {
-      throw new Error("Valores ou quantidade inválidos");
-    }
-
-    const id = uid("p");
-    const sku = (input.sku?.trim() || `PEC-${state.parts.length + 101}`).toUpperCase();
-    const minStock = input.minStock !== undefined && input.minStock >= 0 ? Math.floor(input.minStock) : 2;
-    const appText = input.applicationText?.trim();
-
-    const newPart: Part = {
-      id,
-      sku,
-      name: cleanName,
-      brand: input.brand?.trim() || "Genérica",
-      oem: (input.oem ?? []).filter(Boolean),
-      barcode: input.barcode?.trim() || undefined,
-      shelf: input.shelf?.trim().toUpperCase() || "A1",
-      cost: input.cost,
-      price: input.price,
-      stock: input.stock,
-      minStock,
-      applications: appText
-        ? [{ make: appText, model: "", yearFrom: 1990, yearTo: 2030 }]
-        : [],
-      equivalentIds: [],
-      imageUrl: input.imageUrl ?? undefined,
-    };
-
-    const entryMovement: Movement | undefined =
-      input.stock > 0
-        ? {
-            id: uid("m"),
-            at: new Date().toISOString(),
-            partId: id,
-            delta: input.stock,
-            reason: "entrada",
-          }
-        : undefined;
-
-    const nextMovements = entryMovement
-      ? [entryMovement, ...state.movements]
-      : state.movements;
-
-    commit({
-      ...state,
-      parts: [newPart, ...state.parts],
-      movements: nextMovements,
-    });
-
-    enqueue(
-      upsert("parts", [partRow(newPart)]),
-      upsert("movements", entryMovement ? [movementRow(entryMovement)] : []),
-    );
-
-    return newPart;
-  },
-
-  updatePart(partId: string, input: UpdatePartInput): Part {
-    const current = state.parts.find((s) => s.id === partId);
-    if (!current) throw new Error("Peça não encontrada");
-
-    const cleanName = input.name.trim();
-
-    if (!cleanName) throw new Error("Informe o nome da peça");
-
-    if (input.price < 0 || input.cost < 0 || !Number.isInteger(input.stock) || input.stock < 0) {
-      throw new Error("Valores ou quantidade inválidos");
-    }
-
-    const appText = input.applicationText?.trim();
-
-    const updated: Part = {
-      ...current,
-      imageUrl: input.imageUrl === undefined ? current.imageUrl : (input.imageUrl ?? undefined),
-      name: cleanName,
-      sku: (input.sku.trim() || current.sku).toUpperCase(),
-      brand: input.brand.trim() || "Genérica",
-      shelf: (input.shelf.trim() || current.shelf).toUpperCase(),
-      cost: input.cost,
-      price: input.price,
-      stock: input.stock,
-      minStock: Math.max(0, Math.floor(input.minStock)),
-      applications: appText
-        ? [{ make: appText, model: "", yearFrom: 1990, yearTo: 2030 }]
-        : current.applications,
-    };
-
-    const nextCart = { ...state.cart };
-
-    if (nextCart[partId] && nextCart[partId] > updated.stock) {
-      if (updated.stock === 0) delete nextCart[partId];
-      else nextCart[partId] = updated.stock;
-    }
-
-    // mudança de saldo na edição vira um ajuste registrado
-    const delta = updated.stock - current.stock;
-
-    const adjust: Movement[] = delta
-      ? [{ id: uid("m"), at: new Date().toISOString(), partId, delta, reason: "inventario" }]
-      : [];
-
-    commit({
-      ...state,
-      parts: state.parts.map((p) => (p.id === partId ? updated : p)),
-      cart: nextCart,
-      movements: [...adjust, ...state.movements],
-    });
-
-    enqueue(
-      upsert("parts", [partRow(updated)]),
-      upsert("movements", adjust.map(movementRow)),
-    );
-
-    return updated;
-  },
-
-  deletePart(partId: string) {
-    const nextCart = { ...state.cart };
-    delete nextCart[partId];
-
-    commit({
-      ...state,
-      parts: state.parts.filter((p) => p.id !== partId),
-      cart: nextCart,
-    });
-
-    enqueue(remove("parts", partId));
-  },
-
-  addStockEntry(partId: string, qty: number, newPrice?: number) {
-    const part = state.parts.find((p) => p.id === partId);
-    if (!part) throw new Error("Peça não encontrada");
-
-    if (!Number.isInteger(qty) || qty <= 0) {
-      throw new Error("Quantidade de entrada deve ser maior que zero");
-    }
-
-    let updatedTarget: Part | undefined;
-
-    const updatedParts = state.parts.map((p) => {
-      if (p.id !== partId) return p;
-
-      updatedTarget = {
-        ...p,
-        stock: p.stock + qty,
-        price: typeof newPrice === "number" && newPrice > 0 ? newPrice : p.price,
-      };
-
-      return updatedTarget;
-    });
-
-    const mov: Movement = {
-      id: uid("m"),
-      at: new Date().toISOString(),
-      partId,
-      delta: qty,
-      reason: "entrada",
-    };
-
-    commit({
-      ...state,
-      parts: updatedParts,
-      movements: [mov, ...state.movements],
-    });
-
-    if (updatedTarget) {
-      enqueue(
-        upsert("parts", [partRow(updatedTarget)]),
-        upsert("movements", [movementRow(mov)]),
-      );
-    }
-  },
-
-  importBackup(rawJson: string) {
-    const parsed = JSON.parse(rawJson) as Partial<AppState>;
-
-    if (!Array.isArray(parsed.parts)) {
-      throw new Error("Arquivo de backup inválido: lista de peças ausente.");
-    }
-
-    const next: AppState = {
-      parts: parsed.parts,
-      cart: typeof parsed.cart === "object" && parsed.cart !== null ? parsed.cart : {},
-      sales: Array.isArray(parsed.sales) ? parsed.sales : [],
-      movements: Array.isArray(parsed.movements) ? parsed.movements : [],
-    };
-
-    commit(next);
-    fullUpload(next);
-  },
-
-  clearCatalog() {
-    commit({ parts: [], cart: {}, sales: [], movements: [] });
-    enqueue(remove("movements"), remove("sales"), remove("parts"));
-  },
-
-  resetDemo() {
-    commit({ parts: seedParts, cart: {}, sales: [], movements: [] });
-    enqueue(remove("movements"), remove("sales"), remove("parts"));
-    fullUpload({ parts: seedParts, sales: [], movements: [] });
-  },
-};
+.produto-lightbox-conteudo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: min(92vw, 1100px);
+  max-height: 90vh;
+  color: #fff;
+  text-align: center;
+}
+.produto-lightbox-conteudo img {
+  display: block;
+  max-width: 100%;
+  max-height: 82vh;
+  object-fit: contain;
+  border-radius: 12px;
+  background: #fff;
+}
+.produto-lightbox-conteudo strong { font-size: 15px; }
+.produto-lightbox-fechar {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+  width: 46px;
+  height: 46px;
+  border: 1px solid rgba(255,255,255,.35);
+  border-radius: 50%;
+  background: rgba(255,255,255,.12);
+  color: #fff;
+  font-size: 30px;
+  line-height: 1;
+}
+@keyframes produto-lightbox-entrada {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (max-width: 700px) {
+  .produto-thumb-trigger { width: 48px; height: 48px; }
+  .produto-lightbox { padding: 14px; }
+  .produto-lightbox-conteudo img { max-height: 78vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .produto-thumb-trigger .produto-thumb, .produto-lightbox { transition: none; animation: none; }
+}
 </file>
 
 </files>
