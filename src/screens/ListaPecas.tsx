@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { brl, marginPct, stockLevel } from "../domain/stock";
 import type { Part } from "../domain/types";
 
@@ -9,6 +9,21 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
   /** Se informado, mostra este botão no lugar do menu ⋮ (usado no Balcão). */
   renderAction?: (p: Part) => ReactNode;
 }) {
+  const [imagemAberta, setImagemAberta] = useState<{ url: string; nome: string } | null>(null);
+
+  useEffect(() => {
+    if (!imagemAberta) return;
+    const fecharEsc = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setImagemAberta(null);
+    };
+    window.addEventListener("keydown", fecharEsc);
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", fecharEsc);
+      document.body.style.overflow = "";
+    };
+  }, [imagemAberta]);
+
   const close = (el: HTMLElement) => el.closest("details")?.removeAttribute("open");
 
   return (
@@ -24,7 +39,16 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
           <div className="pl-row" role="row" key={p.id}>
             <span className="pl-n">{i + 1}</span>
             <span className="pl-foto-col">
-              {p.imageUrl ? <img className="produto-thumb" src={p.imageUrl} alt={`Foto de ${p.name}`} loading="lazy" /> : <span className="produto-thumb produto-thumb-vazio" aria-label="Sem foto">—</span>}
+              {p.imageUrl ? (
+                <button
+                  type="button"
+                  className="produto-thumb-trigger"
+                  aria-label={`Ampliar foto de ${p.name}`}
+                  onClick={() => setImagemAberta({ url: p.imageUrl!, nome: p.name })}
+                >
+                  <img className="produto-thumb" src={p.imageUrl} alt={`Foto de ${p.name}`} loading="lazy" />
+                </button>
+              ) : <span className="produto-thumb produto-thumb-vazio" aria-label="Sem foto">—</span>}
             </span>
             <div className="pl-nome">
               <strong>{p.name}</strong>
@@ -41,18 +65,7 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
                     if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.removeAttribute("open");
                   }}
                 >
-                  <summary
-                    aria-label={`Ações de ${p.name}`}
-                    onClick={(e) => {
-                      e.currentTarget.focus();
-                      const menu = e.currentTarget.closest("details");
-                      if (!menu) return;
-                      const rect = menu.getBoundingClientRect();
-                      const alturaMenu = 150;
-                      const espacoAbaixo = window.innerHeight - rect.bottom;
-                      menu.classList.toggle("menu-up", espacoAbaixo < alturaMenu && rect.top > alturaMenu);
-                    }}
-                  >⋮</summary>
+                  <summary aria-label={`Ações de ${p.name}`} onClick={(e) => e.currentTarget.focus()}>⋮</summary>
                   <div>
                     <small>Custo {brl(p.cost)} · margem {marginPct(p.price, p.cost).toLocaleString("pt-BR")}%</small>
                     <button onClick={(e) => { close(e.currentTarget); onEdit?.(p); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Editar</button>
@@ -64,6 +77,21 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
           </div>
         );
       })}
+      {imagemAberta && (
+        <div
+          className="produto-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Foto ampliada: ${imagemAberta.nome}`}
+          onClick={() => setImagemAberta(null)}
+        >
+          <button type="button" className="produto-lightbox-fechar" onClick={() => setImagemAberta(null)} aria-label="Fechar imagem">×</button>
+          <div className="produto-lightbox-conteudo" onClick={(event) => event.stopPropagation()}>
+            <img src={imagemAberta.url} alt={`Foto ampliada de ${imagemAberta.nome}`} />
+            <strong>{imagemAberta.nome}</strong>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
