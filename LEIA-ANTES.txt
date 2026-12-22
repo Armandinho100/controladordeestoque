@@ -1,0 +1,31 @@
+CORRECAO INTEGRADA — ADRIAN MOTOS
+
+Este patch integra a alíquota tributária com a atualização de integridade já aplicada.
+Ele corrige a incompatibilidade que causou propriedades ausentes no TypeScript:
+- Part.taxRate
+- SaleLine.taxRate / SaleLine.estimatedTax
+- Sale.estimatedTax / Sale.netProfit
+- AppState.taxRate e actions.setTaxRate
+
+Também preserva o histórico de vendas canceladas (status cancelada), mantém o bloqueio
+para cancelar novamente e grava/lê tax_rate no Supabase. A alíquota padrão é local ao
+navegador; a alíquota individual da peça fica no Supabase.
+
+APLICAÇÃO
+1. Faça backup da pasta do projeto.
+2. Extraia o ZIP.
+3. Copie o conteúdo da pasta adrian-motos-correcao-integrada para a raiz do projeto,
+   mantendo a estrutura src/ e substituindo os arquivos existentes.
+4. Não apague os demais arquivos do projeto.
+5. No Supabase SQL Editor, execute supabase-aliquota.sql uma vez, caso ainda não tenha
+   executado a migração da coluna tax_rate.
+6. No terminal do projeto, execute:
+   npm test
+   npm run build
+
+IMPORTANTE
+- Não execute npm audit fix --force como parte desta correção.
+- A tributação mostrada é uma estimativa gerencial, não uma apuração fiscal oficial.
+  Confirme a alíquota aplicável com a contabilidade da loja.
+- O patch não contém node_modules nem substitui assets, configurações, telas de estoque,
+  vendas ou arquivos de autenticação que não foram alterados.

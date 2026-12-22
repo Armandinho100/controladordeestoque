@@ -37,7 +37,7 @@ export const partRow = (p: Part, withStock = false) => ({
   updated_at: new Date().toISOString(),
   ...(withStock ? { stock: p.stock } : {}),
 });
-export const saleRow = (s: Sale) => ({ id: s.id, at: s.at, payment: s.payment, lines: s.lines, total: s.total });
+export const saleRow = (s: Sale) => ({ id: s.id, at: s.at, payment: s.payment, lines: s.lines, total: s.total, status: s.status ?? "concluida" });
 export const movementRow = (m: Movement) => ({
   id: m.id, at: m.at, part_id: m.partId, delta: m.delta, reason: m.reason, ref: m.ref ?? null,
 });
@@ -126,7 +126,7 @@ export async function syncNow() {
         shelf: r.shelf, cost: Number(r.cost), price: Number(r.price), taxRate: r.tax_rate == null ? null : Number(r.tax_rate), stock: r.stock, minStock: r.min_stock,
         applications: r.applications ?? [], equivalentIds: r.equivalent_ids ?? [], imageUrl: r.image_url ?? undefined,
       })),
-      sales: s.map((r) => ({ id: r.id, at: r.at, payment: r.payment, lines: r.lines ?? [], total: Number(r.total) })),
+      sales: s.map((r) => ({ id: r.id, at: r.at, payment: r.payment, lines: r.lines ?? [], total: Number(r.total), status: r.status === "cancelada" ? "cancelada" : "concluida" })),
       movements: m.map((r) => ({
         id: r.id, at: r.at, partId: r.part_id, delta: r.delta, reason: r.reason, ref: r.ref ?? undefined,
       })),

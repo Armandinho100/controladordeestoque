@@ -54,10 +54,11 @@ export function Vendas() {
 
   const f = faixa(periodo);
   const lista = entre(sales, f.de, f.ate);
-  const r = resumo(lista);
-  const antes = resumo(entre(sales, f.anteriorDe, f.anteriorAte));
+  const ativas = lista.filter((s) => s.status !== "cancelada");
+  const r = resumo(ativas);
+  const antes = resumo(entre(sales, f.anteriorDe, f.anteriorAte).filter((s) => s.status !== "cancelada"));
   const delta = variacao(r.bruto, antes.bruto);
-  const grafico = barras(lista, periodo, f);
+  const grafico = barras(ativas, periodo, f);
   const maximo = Math.max(1, ...grafico.map((b) => b.total));
   const rotuloAnterior = PERIODOS.find((p) => p.id === periodo)!.anterior;
 
@@ -124,7 +125,7 @@ export function Vendas() {
               <span>{PAGAMENTO[s.payment]}</span>
               <span className="pl-preco">{brl(s.total)}</span>
               <div className="pl-acao">
-                {dono && (
+                {s.status === "cancelada" ? <span className="muted">Cancelada</span> : dono && (
                   <details className="menu">
                     <summary aria-label="Ações da venda">⋮</summary>
                     <div><button className="danger" onClick={() => cancelar(s.id, s.total)}>Cancelar venda</button></div>
@@ -141,7 +142,7 @@ export function Vendas() {
           <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2.2" /><circle cx="12" cy="12" r="2.2" /><circle cx="12" cy="19" r="2.2" /></svg>
         </button>
       )}
-      {numeros && <NumerosDoDono vendas={lista} periodo={periodo} nome={nome} onClose={() => setNumeros(false)} />}
+      {numeros && <NumerosDoDono vendas={ativas} periodo={periodo} nome={nome} onClose={() => setNumeros(false)} />}
       {aviso && <div className="toast">{aviso}</div>}
     </>
   );

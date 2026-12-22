@@ -16,13 +16,16 @@ export function faixa(periodo: Periodo, agora = new Date()): Faixa {
   return { de, ate: agora, anteriorDe, anteriorAte: new Date(anteriorDe.getTime() + (agora.getTime() - de.getTime())) };
 }
 
+const concluidas = (vendas: Sale[]) => vendas.filter((s) => s.status !== "cancelada");
+
 export const entre = (vendas: Sale[], de: Date, ate: Date) =>
-  vendas.filter((s) => {
+  concluidas(vendas).filter((s) => {
     const t = new Date(s.at).getTime();
     return t >= de.getTime() && t <= ate.getTime();
   });
 
 export function resumo(vendas: Sale[]) {
+  vendas = concluidas(vendas);
   const bruto = round2(vendas.reduce((t, s) => t + s.total, 0));
   const lucro = round2(
     vendas.reduce((t, s) => t + s.lines.reduce((u, l) => u + (l.unitPrice - l.unitCost) * l.qty - (l.estimatedTax ?? 0), 0), 0),
@@ -34,12 +37,14 @@ export function resumo(vendas: Sale[]) {
 export const variacao = (atual: number, anterior: number) => (anterior > 0 ? ((atual - anterior) / anterior) * 100 : null);
 
 export function porPagamento(vendas: Sale[]): Record<PaymentMethod, number> {
+  vendas = concluidas(vendas);
   const r: Record<PaymentMethod, number> = { dinheiro: 0, pix: 0, cartao: 0 };
   vendas.forEach((s) => { r[s.payment] = round2(r[s.payment] + s.total); });
   return r;
 }
 
 export function maisVendidas(vendas: Sale[], limite = 5): [string, number][] {
+  vendas = concluidas(vendas);
   const m = new Map<string, number>();
   vendas.forEach((s) => s.lines.forEach((l) => m.set(l.partId, (m.get(l.partId) ?? 0) + l.qty)));
   return [...m].sort((a, b) => b[1] - a[1]).slice(0, limite);
@@ -47,6 +52,7 @@ export function maisVendidas(vendas: Sale[], limite = 5): [string, number][] {
 
 /** Hora do dia (0–23) com mais faturamento. */
 export function horaDePico(vendas: Sale[]): number | null {
+  vendas = concluidas(vendas);
   const h = new Array<number>(24).fill(0);
   vendas.forEach((s) => { h[new Date(s.at).getHours()] += s.total; });
   const max = Math.max(...h);
@@ -55,6 +61,7 @@ export function horaDePico(vendas: Sale[]): number | null {
 
 /** Barras do gráfico: por hora no dia, por dia na semana e no mês. */
 export function barras(vendas: Sale[], periodo: Periodo, f: Faixa): { rotulo: string; total: number }[] {
+  vendas = concluidas(vendas);
   if (periodo === "dia") {
     const h = new Array<number>(24).fill(0);
     vendas.forEach((s) => { h[new Date(s.at).getHours()] += s.total; });

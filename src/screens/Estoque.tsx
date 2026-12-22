@@ -37,8 +37,12 @@ export function Estoque() {
 
   const excluir = (p: Part) => {
     if (!confirm(`Excluir "${p.name}" do estoque?`)) return;
-    actions.deletePart(p.id);
-    avisar("Peça excluída");
+    try {
+      actions.deletePart(p.id);
+      avisar("Peça excluída");
+    } catch (err) {
+      avisar(err instanceof Error ? err.message : "Não foi possível excluir a peça");
+    }
   };
 
   const exportar = () => {

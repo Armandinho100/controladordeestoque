@@ -128,18 +128,19 @@ export const actions = {
   },
 
   finalizeSale(payment: PaymentMethod, prices?: Record<string, number>): Sale {
-    // Valida e calcula tudo antes de alterar o estado, evitando venda pela metade.
     const r = completeSale(state.parts, state.cart, payment, new Date(), prices, state.taxRate);
 
     commit({
-      ...state,
       parts: r.parts,
       cart: {},
       sales: [r.sale, ...state.sales],
       movements: [...r.movements, ...state.movements],
+      taxRate: state.taxRate,
     });
 
-    enqueue(upsert("sales", [saleRow(r.sale)]), upsert("movements", r.movements.map(movementRow)));
+    // Primeiro confirma a baixa de estoque no banco; só depois grava a venda.
+    // Se o banco rejeitar a baixa por concorrência, a venda não fica registrada na nuvem.
+    enqueue(upsert("movements", r.movements.map(movementRow)), upsert("sales", [saleRow(r.sale)]));
 
     return r.sale;
   },
@@ -147,6 +148,7 @@ export const actions = {
   cancelSale(saleId: string): Sale {
     const sale = state.sales.find((s) => s.id === saleId);
     if (!sale) throw new Error("Venda não encontrada");
+    if (sale.status === "cancelada") throw new Error("Esta venda já foi cancelada");
 
     const returnedByPart = new Map<string, number>();
 
@@ -173,11 +175,12 @@ export const actions = {
     commit({
       ...state,
       parts: nextParts,
-      sales: state.sales.filter((s) => s.id !== saleId),
+      sales: state.sales.map((s) => s.id === saleId ? { ...s, status: "cancelada" as const } : s),
       movements: [...cancelMovements, ...state.movements],
     });
 
-    enqueue(upsert("movements", cancelMovements.map(movementRow)), remove("sales", sale.id));
+    // Primeiro registra o estorno; depois persiste o status cancelado.
+    enqueue(upsert("movements", cancelMovements.map(movementRow)), upsert("sales", [saleRow({ ...sale, status: "cancelada" })]));
 
     return sale;
   },
@@ -318,6 +321,12 @@ export const actions = {
   },
 
   deletePart(partId: string) {
+    const hasMovement = state.movements.some((m) => m.partId === partId);
+    const hasSale = state.sales.some((sale) => sale.lines.some((line) => line.partId === partId));
+    if (hasMovement || hasSale) {
+      throw new Error("Esta peça possui histórico de estoque ou vendas. Para preservar os registros, ela não pode ser excluída.");
+    }
+
     const nextCart = { ...state.cart };
     delete nextCart[partId];
 
@@ -394,12 +403,12 @@ export const actions = {
   },
 
   clearCatalog() {
-    commit({ ...state, parts: [], cart: {}, sales: [], movements: [] });
+    commit({ parts: [], cart: {}, sales: [], movements: [], taxRate: state.taxRate });
     enqueue(remove("movements"), remove("sales"), remove("parts"));
   },
 
   resetDemo() {
-    commit({ ...state, parts: seedParts, cart: {}, sales: [], movements: [] });
+    commit({ parts: seedParts, cart: {}, sales: [], movements: [], taxRate: state.taxRate });
     enqueue(remove("movements"), remove("sales"), remove("parts"));
     fullUpload({ parts: seedParts, sales: [], movements: [] });
   },

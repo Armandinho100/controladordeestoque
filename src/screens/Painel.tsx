@@ -4,9 +4,10 @@ import { brl, stockLevel } from "../domain/stock";
 import type { Sale } from "../domain/types";
 
 const day = (d: Date | string) => new Date(d).toLocaleDateString("pt-BR");
+const activeSales = (sales: Sale[]) => sales.filter((s) => s.status !== "cancelada");
 const profit = (sales: Sale[]) =>
-  sales.reduce((t, s) => t + s.lines.reduce((u, l) => u + (l.unitPrice - l.unitCost) * l.qty - (l.estimatedTax ?? 0), 0), 0);
-const sum = (sales: Sale[]) => sales.reduce((t, s) => t + s.total, 0);
+  activeSales(sales).reduce((t, s) => t + s.lines.reduce((u, l) => u + (l.unitPrice - l.unitCost) * l.qty - (l.estimatedTax ?? 0), 0), 0);
+const sum = (sales: Sale[]) => activeSales(sales).reduce((t, s) => t + s.total, 0);
 
 export function Painel() {
   const { parts, sales } = useAppState();

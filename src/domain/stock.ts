@@ -71,7 +71,7 @@ export function completeSale(
   const estimatedTax = round2(lines.reduce((s, l) => s + (l.estimatedTax ?? 0), 0));
   const netProfit = round2(lines.reduce((s, l) => s + (l.unitPrice - l.unitCost) * l.qty - (l.estimatedTax ?? 0), 0));
 
-  return { parts: next, sale: { id: saleId, at, payment, lines, total, estimatedTax, netProfit }, movements };
+  return { parts: next, sale: { id: saleId, at, payment, lines, total, estimatedTax, netProfit, status: "concluida" }, movements };
 }
 
 /** Ajuste de inventário: o saldo contado vira o saldo do sistema. */

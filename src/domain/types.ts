@@ -53,6 +53,8 @@ export interface Sale {
   total: number;
   estimatedTax?: number;
   netProfit?: number;
+  /** Situação preservada no histórico; ausente em vendas antigas equivale a concluída. */
+  status?: "concluida" | "cancelada";
 }
 
 export interface Movement {
