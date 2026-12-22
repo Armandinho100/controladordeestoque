@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { brl, marginPct, stockLevel } from "../domain/stock";
 import type { Part } from "../domain/types";
@@ -11,6 +11,7 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
   renderAction?: (p: Part) => ReactNode;
 }) {
   const [imagemAberta, setImagemAberta] = useState<{ url: string; nome: string } | null>(null);
+  const [imagemHover, setImagemHover] = useState<{ url: string; nome: string } | null>(null);
   const [menuAberto, setMenuAberto] = useState<{
     part: Part;
     top: number;
@@ -33,6 +34,27 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
 
     setMenuAberto({ part, top, left, anchor });
   };
+
+  // Mede o menu depois que o portal foi montado e posiciona pelo tamanho real.
+  // Isso evita que a opção Excluir fique fora da janela em qualquer linha da tabela.
+  useLayoutEffect(() => {
+    if (!menuAberto || !menuRef.current) return;
+    const painel = menuRef.current;
+    const rect = menuAberto.anchor.getBoundingClientRect();
+    const menuRect = painel.getBoundingClientRect();
+    const margem = 8;
+    const altura = Math.min(menuRect.height, window.innerHeight - margem * 2);
+    const largura = Math.min(menuRect.width, window.innerWidth - margem * 2);
+    const abaixo = window.innerHeight - rect.bottom;
+    const acima = rect.top;
+    const top = abaixo >= altura + 8 || abaixo >= acima
+      ? Math.min(rect.bottom + 6, window.innerHeight - altura - margem)
+      : Math.max(margem, rect.top - altura - 6);
+    const left = Math.max(margem, Math.min(rect.right - largura, window.innerWidth - largura - margem));
+    setMenuAberto((atual) => atual && atual.part.id === menuAberto.part.id
+      ? { ...atual, top, left }
+      : atual);
+  }, [menuAberto?.part.id]);
 
   useEffect(() => {
     if (!imagemAberta) return;
@@ -91,6 +113,10 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
                   type="button"
                   className="produto-thumb-trigger"
                   aria-label={`Ampliar foto de ${p.name}`}
+                  onMouseEnter={() => setImagemHover({ url: p.imageUrl!, nome: p.name })}
+                  onMouseLeave={() => setImagemHover(null)}
+                  onFocus={() => setImagemHover({ url: p.imageUrl!, nome: p.name })}
+                  onBlur={() => setImagemHover(null)}
                   onClick={() => setImagemAberta({ url: p.imageUrl!, nome: p.name })}
                 >
                   <img className="produto-thumb" src={p.imageUrl} alt={`Foto de ${p.name}`} loading="lazy" />
@@ -124,6 +150,13 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
           </div>
         );
       })}
+      {imagemHover && !imagemAberta && createPortal(
+        <div className="produto-hover-preview" aria-hidden="true">
+          <img src={imagemHover.url} alt="" />
+          <span>{imagemHover.nome}</span>
+        </div>,
+        document.body
+      )}
       {menuAberto && createPortal(
         <div
           ref={menuRef}

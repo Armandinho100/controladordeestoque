@@ -423,14 +423,58 @@ button, input, select { font: inherit; }
   transition: transform .2s ease, box-shadow .2s ease;
   transform-origin: center;
 }
+/* Prévia ampliada fora da tabela: position: fixed evita que overflow do cartão corte a foto. */
 @media (hover: hover) and (pointer: fine) {
-  .produto-thumb-trigger:hover { position: relative; z-index: 8; }
+  .produto-thumb-trigger:hover { position: relative; z-index: 2001; }
   .produto-thumb-trigger:hover .produto-thumb {
-    transform: scale(2.15);
-    box-shadow: 0 8px 28px rgba(0,0,0,.28);
+    position: fixed;
+    left: 50vw;
+    top: 50vh;
+    z-index: 2002;
+    width: min(70vw, 320px);
+    height: min(70vw, 320px);
+    max-height: 70vh;
+    padding: 10px;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 16px 48px rgba(0,0,0,.42);
+    background: #fff;
+    border: 2px solid var(--accent);
+    pointer-events: none;
   }
 }
-.produto-thumb-trigger:active .produto-thumb { transform: scale(1.18); }
+/* Em telas touch, tocar na miniatura abre a foto no lightbox. */
+.produto-thumb-trigger:active .produto-thumb { transform: scale(1.08); }
+.produto-hover-preview {
+  position: fixed !important;
+  z-index: 2147483646 !important;
+  left: 50vw;
+  top: 50vh;
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: min(360px, 78vw);
+  max-height: 82vh;
+  padding: 12px;
+  border: 2px solid var(--accent);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 16px 48px rgba(0,0,0,.42);
+  pointer-events: none;
+}
+.produto-hover-preview img {
+  display: block;
+  width: 100%;
+  height: min(58vh, 320px);
+  object-fit: contain;
+}
+.produto-hover-preview span {
+  max-width: 100%;
+  color: #202124;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+}
 .produto-lightbox {
   position: fixed;
   inset: 0;
@@ -509,15 +553,18 @@ button, input, select { font: inherit; }
 }
 .menu-portal-panel {
   position: fixed !important;
-  z-index: 10000 !important;
+  inset: auto auto auto auto;
+  z-index: 2147483647 !important;
+  box-sizing: border-box;
   width: 230px;
   max-width: calc(100vw - 16px);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   padding: 8px;
-  margin: 0;
-  overflow: auto;
-  max-height: min(220px, calc(100vh - 16px));
+  margin: 0 !important;
+  overflow: visible;
+  max-height: calc(100vh - 16px);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
