@@ -46,7 +46,10 @@ export const partRow = (p: Part, withStock = false) => ({
   ...(withStock ? { stock: p.stock } : {}),
 });
 
-export const saleRow = (s: Sale) => ({ id: s.id, at: s.at, payment: s.payment, lines: s.lines, total: s.total });
+export const saleRow = (s: Sale) => ({
+  id: s.id, at: s.at, payment: s.payment, lines: s.lines, total: s.total,
+  status: s.status ?? "concluida",
+});
 export const movementRow = (m: Movement) => ({
   id: m.id, at: m.at, part_id: m.partId, delta: m.delta, reason: m.reason, ref: m.ref ?? null,
 });
@@ -159,6 +162,7 @@ export function syncNow(): Promise<void> {
         })),
         sales: sales.map((row) => ({
           id: row.id, at: row.at, payment: row.payment, lines: row.lines ?? [], total: Number(row.total),
+          status: row.status ?? "concluida",
         })),
         movements: movements.map((row) => ({
           id: row.id, at: row.at, partId: row.part_id, delta: row.delta,
