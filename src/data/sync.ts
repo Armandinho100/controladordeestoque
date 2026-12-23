@@ -43,6 +43,7 @@ export const partRow = (p: Part, withStock = false) => ({
   cost: p.cost, price: p.price, min_stock: p.minStock,
   applications: p.applications ?? [], equivalent_ids: p.equivalentIds ?? [],
   updated_at: new Date().toISOString(),
+  tax_rate: p.taxRate ?? null,
   ...(withStock ? { stock: p.stock } : {}),
 });
 
@@ -159,6 +160,7 @@ export function syncNow(): Promise<void> {
           price: Number(row.price), stock: Number(row.stock), minStock: row.min_stock,
           applications: row.applications ?? [], equivalentIds: row.equivalent_ids ?? [],
           imageUrl: row.image_url ?? undefined,
+          taxRate: row.tax_rate == null ? null : Number(row.tax_rate),
         })),
         sales: sales.map((row) => ({
           id: row.id, at: row.at, payment: row.payment, lines: row.lines ?? [], total: Number(row.total),
