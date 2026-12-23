@@ -15,10 +15,15 @@ export function ConfirmarVenda({ lines, payment, onConfirm, onClose, defaultTaxR
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(lines.map((l) => [l.part.id, l.part.price.toFixed(2).replace(".", ",")])),
   );
+  const [desconto, setDesconto] = useState("");
   useEffect(() => { ref.current?.showModal(); }, []);
 
-  const items = lines.map((l) => ({ ...l, price: num(values[l.part.id] ?? "") }));
-  const valid = items.every((i) => Number.isFinite(i.price) && i.price > 0);
+  const pct = num(desconto);
+  const pctValido = Number.isFinite(pct) && pct >= 0 && pct < 100;
+  const fator = pctValido ? 1 - pct / 100 : 1;
+  // o desconto entra no preço de cada peça, então total, lucro e relatórios já saem corretos
+  const items = lines.map((l) => ({ ...l, price: round2(num(values[l.part.id] ?? "") * fator) }));
+  const valid = pctValido && items.every((i) => Number.isFinite(i.price) && i.price > 0);
   const total = round2(items.reduce((t, i) => t + (i.price || 0) * i.qty, 0));
   const estimatedTax = round2(items.reduce((t, i) => {
     const rate = i.part.taxRate == null ? (defaultTaxRate ?? 0) : i.part.taxRate;
@@ -57,6 +62,20 @@ export function ConfirmarVenda({ lines, payment, onConfirm, onClose, defaultTaxR
             </span>
           </label>
         ))}
+        <label className="venda-item">
+          <span className="campo">
+            <input
+              inputMode="decimal"
+              placeholder="0"
+              value={desconto}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => setDesconto(e.target.value)}
+              aria-label="Desconto em porcentagem sobre o total"
+            />
+            %
+          </span>
+          {pctValido ? <strong>{brl(total)}</strong> : <small className="alerta">Desconto inválido</small>}
+        </label>
         <div className="resumo">
           <div><small>Total · {payment}</small><b>{brl(total)}</b></div>
           <div><small>Imposto estimado (incluído no preço)</small><b>{brl(estimatedTax)}</b></div>
