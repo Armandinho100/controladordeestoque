@@ -15,16 +15,41 @@ export function ConfirmarVenda({ lines, payment, onConfirm, onClose, defaultTaxR
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(lines.map((l) => [l.part.id, l.part.price.toFixed(2).replace(".", ",")])),
   );
-  const [desconto, setDesconto] = useState("");
+  // total digitado pelo funcionário (ou vindo do %); null = soma das peças
+  const [novoTotal, setNovoTotal] = useState<number | null>(null);
+  // texto do campo que está sendo digitado, para não reformatar no meio da digitação
+  const [digitando, setDigitando] = useState<{ campo: "pct" | "total"; texto: string } | null>(null);
   useEffect(() => { ref.current?.showModal(); }, []);
 
-  const pct = num(desconto);
-  const pctValido = Number.isFinite(pct) && pct >= 0 && pct < 100;
-  const fator = pctValido ? 1 - pct / 100 : 1;
-  // o desconto entra no preço de cada peça, então total, lucro e relatórios já saem corretos
-  const items = lines.map((l) => ({ ...l, price: round2(num(values[l.part.id] ?? "") * fator) }));
-  const valid = pctValido && items.every((i) => Number.isFinite(i.price) && i.price > 0);
-  const total = round2(items.reduce((t, i) => t + (i.price || 0) * i.qty, 0));
+  const unitarios = lines.map((l) => ({ ...l, price: num(values[l.part.id] ?? "") }));
+  const soma = round2(unitarios.reduce((t, i) => t + (i.price || 0) * i.qty, 0));
+  const tabela = round2(lines.reduce((t, l) => t + l.part.price * l.qty, 0));
+  const total = novoTotal ?? soma;
+  const fator = soma > 0 ? total / soma : 1;
+  // a diferença é dividida entre as peças, então o total registrado é exatamente o mostrado
+  const items = unitarios.map((i) => ({ ...i, price: i.price * fator }));
+  const valid = total > 0 && items.every((i) => Number.isFinite(i.price) && i.price > 0);
+
+  // negativo = desconto, positivo = acréscimo, sempre sobre o preço de tabela
+  const variacao = tabela > 0 ? Math.round((total / tabela - 1) * 10000) / 100 : 0;
+  const pctTexto = `${variacao > 0 ? "+" : ""}${variacao.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}`;
+  const totalTexto = total.toFixed(2).replace(".", ",");
+
+  const mudarPct = (texto: string) => {
+    setDigitando({ campo: "pct", texto });
+    const limpo = texto.replace("%", "").trim();
+    const n = num(limpo.replace(/^[+-]/, ""));
+    if (limpo === "" || !Number.isFinite(n)) return setNovoTotal(null);
+    // número sem sinal é desconto (o teclado do celular não tem o "-")
+    setNovoTotal(round2(tabela * (limpo.startsWith("+") ? 1 + n / 100 : 1 - n / 100)));
+  };
+
+  const mudarTotal = (texto: string) => {
+    setDigitando({ campo: "total", texto });
+    const n = num(texto.trim());
+    setNovoTotal(texto.trim() !== "" && Number.isFinite(n) ? round2(n) : null);
+  };
+
   const estimatedTax = round2(items.reduce((t, i) => {
     const rate = i.part.taxRate == null ? (defaultTaxRate ?? 0) : i.part.taxRate;
     return t + (i.price || 0) * i.qty * rate / 100;
@@ -36,7 +61,7 @@ export function ConfirmarVenda({ lines, payment, onConfirm, onClose, defaultTaxR
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (valid) onConfirm(Object.fromEntries(items.map((i) => [i.part.id, round2(i.price)])));
+    if (valid) onConfirm(Object.fromEntries(items.map((i) => [i.part.id, i.price])));
   };
 
   return (
@@ -56,26 +81,39 @@ export function ConfirmarVenda({ lines, payment, onConfirm, onClose, defaultTaxR
                 inputMode="decimal"
                 value={values[i.part.id] ?? ""}
                 onFocus={(e) => e.target.select()}
-                onChange={(e) => setValues({ ...values, [i.part.id]: e.target.value })}
+                onChange={(e) => {
+                  setValues({ ...values, [i.part.id]: e.target.value });
+                  setNovoTotal(null);
+                }}
                 aria-label={`Preço vendido por unidade de ${i.part.name}`}
               />
             </span>
           </label>
         ))}
-        <label className="venda-item">
+        <div className="venda-item">
           <span className="campo">
             <input
               inputMode="decimal"
-              placeholder="0"
-              value={desconto}
+              value={digitando?.campo === "pct" ? digitando.texto : pctTexto}
               onFocus={(e) => e.target.select()}
-              onChange={(e) => setDesconto(e.target.value)}
-              aria-label="Desconto em porcentagem sobre o total"
+              onChange={(e) => mudarPct(e.target.value)}
+              onBlur={() => setDigitando(null)}
+              aria-label="Desconto ou acréscimo em porcentagem"
             />
             %
           </span>
-          {pctValido ? <strong>{brl(total)}</strong> : <small className="alerta">Desconto inválido</small>}
-        </label>
+          <span className="campo">
+            R$
+            <input
+              inputMode="decimal"
+              value={digitando?.campo === "total" ? digitando.texto : totalTexto}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => mudarTotal(e.target.value)}
+              onBlur={() => setDigitando(null)}
+              aria-label="Valor total da venda"
+            />
+          </span>
+        </div>
         <div className="resumo">
           <div><small>Total · {payment}</small><b>{brl(total)}</b></div>
           <div><small>Imposto estimado (incluído no preço)</small><b>{brl(estimatedTax)}</b></div>

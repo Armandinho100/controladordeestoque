@@ -52,7 +52,7 @@ export function completeSale(
     if (!Number.isFinite(unitPrice) || unitPrice <= 0) throw new Error(`Preço inválido para ${part.name}`);
     const taxRate = part.taxRate == null ? defaultTaxRate : part.taxRate;
     if (!Number.isFinite(taxRate) || taxRate < 0 || taxRate > 100) throw new Error(`Alíquota inválida para ${part.name}`);
-    lines.push({ partId, qty, unitPrice: round2(unitPrice), unitCost: part.cost, taxRate, estimatedTax: round2(unitPrice * qty * taxRate / 100) });
+    lines.push({ partId, qty, unitPrice, unitCost: part.cost, taxRate, estimatedTax: round2(unitPrice * qty * taxRate / 100) });
   }
 
   const saleId = uid("v");
