@@ -16,6 +16,9 @@ const read = (): Op[] => {
   catch { return []; }
 };
 
+// os erros do Supabase não são "instanceof Error", mas trazem a mensagem
+const motivo = (cause: unknown, padrao: string) => (cause as { message?: string } | null)?.message || padrao;
+
 let queue = read();
 let version = 0;
 let error: string | null = null;
@@ -83,14 +86,15 @@ export function flush(): Promise<void> {
         : op.id
           ? await db.from(op.table).delete().eq("id", op.id)
           : await db.from(op.table).delete().neq("id", "");
-      if (result.error) throw result.error;
+      // diz em qual tabela o banco recusou
+      if (result.error) throw new Error(`${op.table}: ${result.error.message}`);
       error = null;
       queue.shift();
       save();
     }
     save();
   })().catch((cause: unknown) => {
-    error = cause instanceof Error ? cause.message : "Falha ao enviar dados para o Supabase";
+    error = motivo(cause, "Falha ao enviar dados para o Supabase");
     save();
   }).finally(() => { flushing = null; });
   return flushing;
@@ -165,7 +169,7 @@ export function syncNow(): Promise<void> {
       error = null;
       save();
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : "Falha ao ler a nuvem";
+      error = motivo(cause, "Falha ao ler a nuvem");
       save();
     }
   })().finally(() => { syncing = null; });
