@@ -72,6 +72,20 @@ export const fullUpload = (d: Data) => enqueue(
   upsert("parts", d.parts.map((p) => partRow(p, true))),
 );
 
+// linhas que uma operação grava, para não passar na frente de algo que ainda não subiu
+const chaves = (op: Op): string[] =>
+  op.kind === "delete"
+    ? [`${op.table}:${op.id}`]
+    : op.rows.map((row) => `${op.table}:${(row as { id: string }).id}`);
+
+const dependeDe = (op: Op, presas: Set<string>) =>
+  chaves(op).some((chave) => presas.has(chave)) ||
+  (op.kind === "upsert" && op.table === "movements" &&
+    op.rows.some((row) => presas.has(`parts:${(row as { part_id: string }).part_id}`)));
+
+// true quando a fila não pôde ser processada (sem rede, servidor fora, sessão vencida)
+let interrompido = false;
+
 let flushing: Promise<void> | null = null;
 export function flush(): Promise<void> {
   if (flushing) return flushing;
@@ -81,8 +95,17 @@ export function flush(): Promise<void> {
     const { data, error: sessionError } = await db.auth.getSession();
     if (sessionError) throw sessionError;
     if (!data.session) return;
-    while (queue.length > 0) {
-      const op = queue[0];
+    interrompido = false;
+    const presas = new Set<string>();
+    let recusa: string | null = null;
+    let i = 0;
+    while (i < queue.length) {
+      const op = queue[i];
+      if (dependeDe(op, presas)) {
+        chaves(op).forEach((chave) => presas.add(chave));
+        i++;
+        continue;
+      }
       const result = op.kind === "upsert"
         ? await db.from(op.table).upsert(op.rows, {
             onConflict: "id", ignoreDuplicates: op.table === "movements",
@@ -90,18 +113,56 @@ export function flush(): Promise<void> {
         : op.id
           ? await db.from(op.table).delete().eq("id", op.id)
           : await db.from(op.table).delete().neq("id", "");
-      // diz em qual tabela o banco recusou
-      if (result.error) throw new Error(`${op.table}: ${result.error.message}`);
-      error = null;
-      queue.shift();
+      if (result.error) {
+        // diz em qual tabela o banco recusou
+        const mensagem = `${op.table}: ${result.error.message}`;
+        const recusado = result.status >= 400 && result.status < 500 && ![401, 408, 429].includes(result.status);
+        // falha de rede, ou limpeza geral recusada: para tudo e tenta de novo depois
+        if (!recusado || (op.kind === "delete" && !op.id)) throw new Error(mensagem);
+        // o item recusado continua na fila; os que não dependem dele seguem
+        recusa ??= mensagem;
+        chaves(op).forEach((chave) => presas.add(chave));
+        i++;
+        continue;
+      }
+      queue.splice(i, 1);
       save();
     }
+    error = recusa;
     save();
   })().catch((cause: unknown) => {
+    interrompido = true;
     error = motivo(cause, "Falha ao enviar dados para o Supabase");
     save();
   }).finally(() => { flushing = null; });
   return flushing;
+}
+
+/** Junta a nuvem com o que ainda não subiu, para nada sumir da tela do aparelho. */
+function comPendentes(nuvem: Data, aparelho: Data): Data {
+  const ids: Record<Table, Set<string>> = { parts: new Set(), sales: new Set(), movements: new Set() };
+  const apagadas = new Set<string>();
+  for (const op of queue) {
+    if (op.kind === "upsert") op.rows.forEach((row) => ids[op.table].add((row as { id: string }).id));
+    else if (op.table === "parts" && op.id) apagadas.add(op.id);
+  }
+  const juntar = <T extends { id: string }>(remoto: T[], meu: T[], pendentes: Set<string>) =>
+    [...meu.filter((x) => pendentes.has(x.id)), ...remoto.filter((x) => !pendentes.has(x.id))];
+
+  const saldo = new Map<string, number>();
+  aparelho.movements
+    .filter((m) => ids.movements.has(m.id) && !nuvem.movements.some((n) => n.id === m.id))
+    .forEach((m) => saldo.set(m.partId, (saldo.get(m.partId) ?? 0) + m.delta));
+
+  const porData = (a: { at: string }, b: { at: string }) => Date.parse(b.at) - Date.parse(a.at);
+  return {
+    parts: juntar(
+      nuvem.parts.map((p) => ({ ...p, stock: p.stock + (saldo.get(p.id) ?? 0) })),
+      aparelho.parts, ids.parts,
+    ).filter((p) => !apagadas.has(p.id)),
+    sales: juntar(nuvem.sales, aparelho.sales, ids.sales).sort(porData),
+    movements: juntar(nuvem.movements, aparelho.movements, ids.movements).sort(porData),
+  };
 }
 
 async function fetchAll(table: Table, order: string, asc: boolean, max: number) {
@@ -135,7 +196,8 @@ export function syncNow(): Promise<void> {
       if (sessionError) throw sessionError;
       if (!data.session) return;
       await flush();
-      if (queue.length > 0) return;
+      // limpeza geral pendente: não mistura com a nuvem
+      if (interrompido || queue.some((op) => op.kind === "delete" && !op.id)) return;
 
       const seen = version;
       const [parts, sales, movements] = await Promise.all([
@@ -143,7 +205,7 @@ export function syncNow(): Promise<void> {
         fetchAll("sales", "at", false, 5000),
         fetchAll("movements", "at", false, 5000),
       ]);
-      if (seen !== version || queue.length > 0) return;
+      if (seen !== version) return;
 
       const first = !localStorage.getItem(SYNCED);
       if (first) localStorage.setItem(BACKUP, JSON.stringify(local()));
@@ -153,7 +215,7 @@ export function syncNow(): Promise<void> {
         return;
       }
 
-      replace({
+      replace(comPendentes({
         parts: parts.map((row) => ({
           id: row.id, sku: row.sku, name: row.name, brand: row.brand, oem: row.oem ?? [],
           barcode: row.barcode ?? undefined, shelf: row.shelf, cost: Number(row.cost),
@@ -170,9 +232,9 @@ export function syncNow(): Promise<void> {
           id: row.id, at: row.at, partId: row.part_id, delta: row.delta,
           reason: row.reason, ref: row.ref ?? undefined,
         })),
-      });
+      }, local()));
       localStorage.setItem(SYNCED, "1");
-      error = null;
+      if (queue.length === 0) error = null;
       save();
     } catch (cause) {
       error = motivo(cause, "Falha ao ler a nuvem");
