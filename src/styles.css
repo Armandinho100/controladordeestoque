@@ -174,7 +174,10 @@ table.t { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 
   .cart { position: static; }
   .topbar { padding: 10px 16px; }
   .page { padding: 16px; padding-bottom: 96px; }
-  .status { display: none; }
+  /* no celular o status precisa aparecer: é nele que vem o erro de sincronização */
+  .status { margin-left: auto; max-width: 60vw; padding: 4px 10px; font-size: 11px; line-height: 1.3; overflow-wrap: anywhere; }
+  .status .dot { flex: none; }
+  .status .sair { display: none; }
   .nav {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; gap: 0;
     background: var(--surface); border-top: 1px solid var(--border);
@@ -423,58 +426,14 @@ button, input, select { font: inherit; }
   transition: transform .2s ease, box-shadow .2s ease;
   transform-origin: center;
 }
-/* Prévia ampliada fora da tabela: position: fixed evita que overflow do cartão corte a foto. */
 @media (hover: hover) and (pointer: fine) {
-  .produto-thumb-trigger:hover { position: relative; z-index: 2001; }
+  .produto-thumb-trigger:hover { position: relative; z-index: 8; }
   .produto-thumb-trigger:hover .produto-thumb {
-    position: fixed;
-    left: 50vw;
-    top: 50vh;
-    z-index: 2002;
-    width: min(70vw, 320px);
-    height: min(70vw, 320px);
-    max-height: 70vh;
-    padding: 10px;
-    transform: translate(-50%, -50%);
-    box-shadow: 0 16px 48px rgba(0,0,0,.42);
-    background: #fff;
-    border: 2px solid var(--accent);
-    pointer-events: none;
+    transform: scale(2.15);
+    box-shadow: 0 8px 28px rgba(0,0,0,.28);
   }
 }
-/* Em telas touch, tocar na miniatura abre a foto no lightbox. */
-.produto-thumb-trigger:active .produto-thumb { transform: scale(1.08); }
-.produto-hover-preview {
-  position: fixed !important;
-  z-index: 2147483646 !important;
-  left: 50vw;
-  top: 50vh;
-  transform: translate(-50%, -50%);
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  width: min(360px, 78vw);
-  max-height: 82vh;
-  padding: 12px;
-  border: 2px solid var(--accent);
-  border-radius: 14px;
-  background: #fff;
-  box-shadow: 0 16px 48px rgba(0,0,0,.42);
-  pointer-events: none;
-}
-.produto-hover-preview img {
-  display: block;
-  width: 100%;
-  height: min(58vh, 320px);
-  object-fit: contain;
-}
-.produto-hover-preview span {
-  max-width: 100%;
-  color: #202124;
-  font-size: 13px;
-  font-weight: 700;
-  text-align: center;
-}
+.produto-thumb-trigger:active .produto-thumb { transform: scale(1.18); }
 .produto-lightbox {
   position: fixed;
   inset: 0;
@@ -529,72 +488,3 @@ button, input, select { font: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .produto-thumb-trigger .produto-thumb, .produto-lightbox { transition: none; animation: none; }
 }
-
-/* Menu de ações do estoque: renderizado no body para nunca ser cortado pela tabela/cartão */
-.menu-trigger {
-  list-style: none;
-  cursor: pointer;
-  width: 40px;
-  height: 38px;
-  display: grid;
-  place-items: center;
-  margin: 0 auto;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 22px;
-}
-.menu-trigger:hover,
-.menu-trigger[aria-expanded="true"] {
-  background: var(--bg);
-}
-.menu-portal-panel {
-  position: fixed !important;
-  inset: auto auto auto auto;
-  z-index: 2147483647 !important;
-  box-sizing: border-box;
-  width: 230px;
-  max-width: calc(100vw - 16px);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-  padding: 8px;
-  margin: 0 !important;
-  overflow: visible;
-  max-height: calc(100vh - 16px);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: 0 12px 30px rgba(0,0,0,.25);
-}
-.menu-portal-panel small {
-  color: var(--text-2);
-  padding: 4px 8px;
-}
-.menu-portal-panel button {
-  width: 100%;
-  border: 0;
-  background: none;
-  color: var(--text);
-  text-align: left;
-  padding: 10px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.menu-portal-panel button:hover {
-  background: var(--bg);
-}
-.menu-portal-panel button.danger {
-  color: var(--out-fg);
-}
-
-/* Configurações tributárias */
-.config-card { max-width: 760px; width: 100%; margin: 0 auto; padding: 24px; }
-.config-form { display: flex; flex-direction: column; gap: 14px; max-width: 520px; }
-.config-form h2 { margin: 8px 0 0; }
-.config-note { border-top: 1px solid var(--border); margin-top: 24px; padding-top: 18px; max-width: 620px; }
-.config-note p { margin: 8px 0 0; }
-.sucesso { color: #16834a; font-weight: 600; }
