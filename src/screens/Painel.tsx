@@ -11,7 +11,8 @@ const sum = (sales: Sale[]) => activeSales(sales).reduce((t, s) => t + s.total, 
 
 export function Painel() {
   const { parts, sales } = useAppState();
-  const today = sales.filter((s) => day(s.at) === day(new Date()));
+  const validas = activeSales(sales);
+  const today = validas.filter((s) => day(s.at) === day(new Date()));
 
   const week = Array.from({ length: 7 }, (_, i) => {
     const d = new Date();
@@ -32,7 +33,7 @@ export function Painel() {
 
   const since = Date.now() - 30 * 86400000;
   const sold = new Map<string, number>();
-  sales
+  validas
     .filter((s) => new Date(s.at).getTime() >= since)
     .forEach((s) => s.lines.forEach((l) => sold.set(l.partId, (sold.get(l.partId) ?? 0) + l.qty)));
   const top = [...sold].sort((a, b) => b[1] - a[1]).slice(0, 5);

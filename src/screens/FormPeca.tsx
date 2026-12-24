@@ -2,11 +2,14 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "r
 import type { Part } from "../domain/types";
 import { actions } from "../store";
 import { supabase } from "../supabase";
+import { lerNumero } from "../domain/num";
 
-const num = (v: string) => Number(v.replace(",", ".")) || 0;
 const motos = (p?: Part) => p?.applications.map((a) => [a.make, a.model].filter(Boolean).join(" ")).join(", ") ?? "";
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+// mostra com vírgula, para lerNumero não confundir decimal com milhar (89.905 viraria 89905)
+const texto = (n: number) => String(n).replace(".", ",");
 
 /** Cadastro e edição de peça, com fotografia opcional armazenada no Supabase. */
 export function FormPeca({ part, onClose, onSaved }: {
@@ -18,9 +21,9 @@ export function FormPeca({ part, onClose, onSaved }: {
   const fileRef = useRef<HTMLInputElement>(null);
   useEffect(() => { ref.current?.showModal(); }, []);
   const [f, setF] = useState({
-    name: part?.name ?? "", sku: part?.sku ?? "", price: part ? String(part.price) : "", stock: part ? String(part.stock) : "1",
-    brand: part?.brand ?? "", shelf: part?.shelf ?? "", cost: part ? String(part.cost) : "", min: part ? String(part.minStock) : "2",
-    taxRate: part?.taxRate == null ? "" : String(part.taxRate), barcode: "", motos: motos(part),
+    name: part?.name ?? "", sku: part?.sku ?? "", price: part ? texto(part.price) : "", stock: part ? String(part.stock) : "1",
+    brand: part?.brand ?? "", shelf: part?.shelf ?? "", cost: part ? texto(part.cost) : "", min: part ? String(part.minStock) : "2",
+    taxRate: part?.taxRate == null ? "" : texto(part.taxRate), barcode: "", motos: motos(part),
   });
   const [erro, setErro] = useState("");
   const [imageUrl, setImageUrl] = useState<string | null>(part?.imageUrl ?? null);
@@ -59,6 +62,12 @@ export function FormPeca({ part, onClose, onSaved }: {
     e.preventDefault();
     if (saving) return;
     setErro("");
+    const price = lerNumero(f.price);
+    const cost = lerNumero(f.cost); // vazio vira 0
+    const taxRate = f.taxRate.trim() === "" ? null : lerNumero(f.taxRate);
+    if (f.price.trim() === "" || !Number.isFinite(price)) return setErro("Preço inválido. Exemplo: 1.234,50");
+    if (!Number.isFinite(cost)) return setErro("Custo inválido. Exemplo: 1.234,50");
+    if (taxRate !== null && !(taxRate >= 0 && taxRate <= 100)) return setErro("A alíquota deve ficar entre 0 e 100.");
     setSaving(true);
     try {
       let savedImageUrl: string | null | undefined = undefined;
@@ -79,9 +88,9 @@ export function FormPeca({ part, onClose, onSaved }: {
       }
 
       const base = {
-        name: f.name, sku: f.sku, brand: f.brand, shelf: f.shelf, cost: num(f.cost), price: num(f.price),
+        name: f.name, sku: f.sku, brand: f.brand, shelf: f.shelf, cost, price,
         stock: Math.max(0, parseInt(f.stock, 10) || 0), minStock: Math.max(0, parseInt(f.min, 10) || 0),
-        taxRate: f.taxRate.trim() === "" ? null : num(f.taxRate), applicationText: f.motos,
+        taxRate, applicationText: f.motos,
         ...(savedImageUrl !== undefined ? { imageUrl: savedImageUrl } : {}),
       };
       const saved = part ? actions.updatePart(part.id, base) : actions.addPart({ ...base, barcode: f.barcode });

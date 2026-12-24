@@ -1,5 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { actions, useAppState } from "../store";
+import { lerNumero } from "../domain/num";
+import { supabase } from "../supabase";
 
 export function Configuracoes() {
   const { taxRate } = useAppState();
@@ -9,7 +11,7 @@ export function Configuracoes() {
 
   const save = (e: FormEvent) => {
     e.preventDefault();
-    const parsed = Number(value.trim().replace(/\./g, "").replace(",", "."));
+    const parsed = lerNumero(value);
     if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
       setError(true);
       setMessage("Informe uma alíquota entre 0 e 100%.");
@@ -40,6 +42,13 @@ export function Configuracoes() {
         <button className="btn btn-primary" type="submit">Salvar alíquota</button>
       </form>
       <div className="config-note"><strong>Alíquota por peça</strong><p className="muted">No cadastro ou edição de uma peça, abra “Mais detalhes” e preencha “Alíquota própria (%)”. Deixe vazio para usar a alíquota padrão da loja.</p></div>
+      {supabase && (
+        <div className="config-note">
+          <strong>Conta</strong>
+          <p className="muted">A alíquota padrão vale só para este aparelho.</p>
+          <button type="button" className="btn" onClick={() => void supabase?.auth.signOut()}>Sair da conta</button>
+        </div>
+      )}
       <div className="config-note"><strong>Importante</strong><p className="muted">O cálculo é gerencial e estimado. A tributação efetiva depende do regime tributário, produto e operação da empresa. Confirme a alíquota aplicável com a contabilidade.</p></div>
     </section>
   );

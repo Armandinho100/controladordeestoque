@@ -58,6 +58,7 @@ export function Estoque() {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    if (!confirm("Restaurar esta cópia? Ela substitui na nuvem o estoque e os preços atuais de todos os aparelhos, e isso não pode ser desfeito.")) return;
     try {
       actions.importBackup(await file.text());
       avisar("Backup restaurado");

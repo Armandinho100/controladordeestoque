@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Part } from "../domain/types";
 import { actions } from "../store";
+import { lerNumero } from "../domain/num";
 
 export function ChegouMercadoria({ parts, onClose, onDone }: {
   parts: Part[];
@@ -18,7 +19,8 @@ export function ChegouMercadoria({ parts, onClose, onDone }: {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     try {
-      const novo = price.trim() ? Number(price.replace(",", ".")) : undefined;
+      const novo = price.trim() ? lerNumero(price) : undefined;
+      if (novo !== undefined && !(novo > 0)) return setErro("Preço inválido. Exemplo: 1.234,50");
       actions.addStockEntry(partId, qty, novo);
       onDone(`+${qty} ${parts.find((p) => p.id === partId)?.name ?? ""}`);
       onClose();

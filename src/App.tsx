@@ -6,6 +6,7 @@ import { supabase, supabaseEnabled } from "./supabase";
 import { getStatus, onStatus, subscribeToChanges, syncNow } from "./data/sync";
 import { Painel } from "./screens/Painel";
 import { Vendas } from "./screens/Vendas";
+import { Configuracoes } from "./screens/Configuracoes";
 import { LoginScreen } from "./screens/Login";
 import { Logo } from "./Logo";
 import { loja } from "./loja";
@@ -17,6 +18,7 @@ const ROUTES = [
   { id: "vendas", label: "Vendas", icon: <Icon.Receipt /> },
   { id: "painel", label: "Painel", icon: <Icon.Chart /> },
   { id: "contar", label: "Conferir", icon: <Icon.Scan /> },
+  { id: "ajustes", label: "Ajustes", icon: <Icon.Nut /> },
 ] as const;
 type RouteId = (typeof ROUTES)[number]["id"];
 
@@ -142,6 +144,7 @@ export function App() {
       {route === "balcao" && <Balcao />}
       {route === "estoque" && <Estoque />}
       {route === "contar" && <Contar />}
+      {route === "ajustes" && <Configuracoes />}
     </main>
   </div>;
 }

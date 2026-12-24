@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { brl, round2 } from "../domain/stock";
 import type { Part } from "../domain/types";
-
-const num = (v: string) => Number(v.includes(",") ? v.replace(/\./g, "").replace(",", ".") : v);
+import { lerNumero } from "../domain/num";
 
 export function ConfirmarVenda({ lines, payment, onConfirm, onClose, defaultTaxRate = 0 }: {
   lines: { part: Part; qty: number }[];
@@ -21,7 +20,7 @@ export function ConfirmarVenda({ lines, payment, onConfirm, onClose, defaultTaxR
   const [digitando, setDigitando] = useState<{ campo: "pct" | "total"; texto: string } | null>(null);
   useEffect(() => { ref.current?.showModal(); }, []);
 
-  const unitarios = lines.map((l) => ({ ...l, price: num(values[l.part.id] ?? "") }));
+  const unitarios = lines.map((l) => ({ ...l, price: lerNumero(values[l.part.id] ?? "") }));
   const soma = round2(unitarios.reduce((t, i) => t + (i.price || 0) * i.qty, 0));
   const tabela = round2(lines.reduce((t, l) => t + l.part.price * l.qty, 0));
   const total = novoTotal ?? soma;
@@ -38,7 +37,7 @@ export function ConfirmarVenda({ lines, payment, onConfirm, onClose, defaultTaxR
   const mudarPct = (texto: string) => {
     setDigitando({ campo: "pct", texto });
     const limpo = texto.replace("%", "").trim();
-    const n = num(limpo.replace(/^[+-]/, ""));
+    const n = lerNumero(limpo.replace(/^[+-]/, ""));
     if (limpo === "" || !Number.isFinite(n)) return setNovoTotal(null);
     // número sem sinal é desconto (o teclado do celular não tem o "-")
     setNovoTotal(round2(tabela * (limpo.startsWith("+") ? 1 + n / 100 : 1 - n / 100)));
@@ -46,7 +45,7 @@ export function ConfirmarVenda({ lines, payment, onConfirm, onClose, defaultTaxR
 
   const mudarTotal = (texto: string) => {
     setDigitando({ campo: "total", texto });
-    const n = num(texto.trim());
+    const n = lerNumero(texto.trim());
     setNovoTotal(texto.trim() !== "" && Number.isFinite(n) ? round2(n) : null);
   };
 

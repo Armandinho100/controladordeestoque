@@ -163,8 +163,9 @@ export const actions = {
 
     const at = new Date().toISOString();
 
-    const cancelMovements: Movement[] = sale.lines.map((line) => ({
-      id: uid("m"),
+    const cancelMovements: Movement[] = sale.lines.map((line, i) => ({
+      // id fixo: se dois aparelhos cancelarem a mesma venda, o banco grava o estorno uma vez só
+      id: `estorno_${sale.id}_${i}`,
       at,
       partId: line.partId,
       delta: line.qty,
