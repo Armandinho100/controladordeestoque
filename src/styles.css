@@ -603,5 +603,7 @@ button, input, select { font: inherit; }
 @media (max-width: 900px) {
   .status { display: flex; margin-left: auto; max-width: 60vw; padding: 4px 10px; font-size: 11px; line-height: 1.3; overflow-wrap: anywhere; }
   .status .dot { flex: none; }
-  .status .sair { display: none; }
+  .status .sair { flex: none; margin-left: 4px; }
+  /* os seis itens do menu precisam caber na largura do celular */
+  .nav a { min-width: 0; padding: 8px 0; font-size: 11px; }
 }

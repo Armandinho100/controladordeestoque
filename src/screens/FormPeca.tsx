@@ -3,6 +3,7 @@ import type { Part } from "../domain/types";
 import { actions } from "../store";
 import { supabase } from "../supabase";
 import { lerNumero } from "../domain/num";
+import { marcarFoto } from "../data/fotos";
 
 const motos = (p?: Part) => p?.applications.map((a) => [a.make, a.model].filter(Boolean).join(" ")).join(", ") ?? "";
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
@@ -25,6 +26,7 @@ export function FormPeca({ part, onClose, onSaved }: {
     brand: part?.brand ?? "", shelf: part?.shelf ?? "", cost: part ? texto(part.cost) : "", min: part ? String(part.minStock) : "2",
     taxRate: part?.taxRate == null ? "" : texto(part.taxRate), barcode: "", motos: motos(part),
   });
+  const [stockAoAbrir] = useState(part?.stock);
   const [erro, setErro] = useState("");
   const [imageUrl, setImageUrl] = useState<string | null>(part?.imageUrl ?? null);
   const [photo, setPhoto] = useState<File | null>(null);
@@ -69,6 +71,7 @@ export function FormPeca({ part, onClose, onSaved }: {
     if (!Number.isFinite(cost)) return setErro("Custo inválido. Exemplo: 1.234,50");
     if (taxRate !== null && !(taxRate >= 0 && taxRate <= 100)) return setErro("A alíquota deve ficar entre 0 e 100.");
     setSaving(true);
+    let enviada: string | undefined;
     try {
       let savedImageUrl: string | null | undefined = undefined;
       if (photo) {
@@ -83,20 +86,22 @@ export function FormPeca({ part, onClose, onSaved }: {
         if (uploadError) throw new Error(`Falha ao enviar a foto: ${uploadError.message}`);
         const { data } = supabase.storage.from("product-images").getPublicUrl(filePath);
         savedImageUrl = data.publicUrl;
+        enviada = data.publicUrl;
       } else if (removePhoto) {
         savedImageUrl = null;
       }
 
       const base = {
         name: f.name, sku: f.sku, brand: f.brand, shelf: f.shelf, cost, price,
-        stock: Math.max(0, parseInt(f.stock, 10) || 0), minStock: Math.max(0, parseInt(f.min, 10) || 0),
+        stock: Math.max(0, Math.floor(lerNumero(f.stock)) || 0), minStock: Math.max(0, Math.floor(lerNumero(f.min)) || 0),
         taxRate, applicationText: f.motos,
         ...(savedImageUrl !== undefined ? { imageUrl: savedImageUrl } : {}),
       };
-      const saved = part ? actions.updatePart(part.id, base) : actions.addPart({ ...base, barcode: f.barcode });
+      const saved = part ? actions.updatePart(part.id, { ...base, stockBase: stockAoAbrir }) : actions.addPart({ ...base, barcode: f.barcode });
       onSaved(`${saved.name} salva`);
       onClose();
     } catch (err) {
+      marcarFoto(enviada); // a peça não foi salva: a foto enviada fica sem uso
       setErro(err instanceof Error ? err.message : "Não foi possível salvar");
     } finally {
       setSaving(false);

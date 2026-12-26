@@ -1,5 +1,6 @@
 // Sincronização com o Supabase: fila offline, leitura da nuvem e eventos em tempo real.
 import { supabase } from "../supabase";
+import { limparFotos } from "./fotos";
 import type { Movement, Part, Sale } from "../domain/types";
 
 export interface Data { parts: Part[]; sales: Sale[]; movements: Movement[] }
@@ -234,7 +235,10 @@ export function syncNow(): Promise<void> {
         })),
       }, local()));
       localStorage.setItem(SYNCED, "1");
-      if (queue.length === 0) error = null;
+      if (queue.length === 0) {
+        error = null;
+        void limparFotos(parts.map((row) => row.image_url)).catch(() => undefined);
+      }
       save();
     } catch (cause) {
       error = motivo(cause, "Falha ao ler a nuvem");

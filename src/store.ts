@@ -1,3 +1,4 @@
+import { marcarFoto } from "./data/fotos";
 import { useSyncExternalStore } from "react";
 import { seedParts } from "./domain/seed";
 import { applyCount, completeSale } from "./domain/stock";
@@ -29,6 +30,7 @@ export interface NewPartInput {
 }
 
 export interface UpdatePartInput {
+  stockBase?: number; // saldo que a tela mostrava ao abrir
   name: string;
   sku: string;
   brand: string;
@@ -285,12 +287,15 @@ export const actions = {
       shelf: (input.shelf.trim() || current.shelf).toUpperCase(),
       cost: input.cost,
       price: input.price,
-      stock: input.stock,
+      // aplica só o que o usuário mudou, sem desfazer vendas feitas enquanto a tela estava aberta
+      stock: Math.max(0, current.stock + input.stock - (input.stockBase ?? current.stock)),
       minStock: Math.max(0, Math.floor(input.minStock)),
       applications: appText
         ? [{ make: appText, model: "", yearFrom: 1990, yearTo: 2030 }]
         : current.applications,
     };
+
+    if (current.imageUrl !== updated.imageUrl) marcarFoto(current.imageUrl);
 
     const nextCart = { ...state.cart };
 
@@ -330,6 +335,8 @@ export const actions = {
 
     const nextCart = { ...state.cart };
     delete nextCart[partId];
+
+    marcarFoto(state.parts.find((p) => p.id === partId)?.imageUrl);
 
     commit({
       ...state,
