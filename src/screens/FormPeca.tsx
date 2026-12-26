@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { Part } from "../domain/types";
-import { actions } from "../store";
+import { actions, useAppState } from "../store";
 import { supabase } from "../supabase";
 import { lerNumero } from "../domain/num";
+import { textoAplicacoes } from "../domain/aplicacoes";
 import { marcarFoto } from "../data/fotos";
 
-const motos = (p?: Part) => p?.applications.map((a) => [a.make, a.model].filter(Boolean).join(" ")).join(", ") ?? "";
+const motos = (p?: Part) => textoAplicacoes(p?.applications ?? []).join("\n");
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
@@ -26,6 +27,8 @@ export function FormPeca({ part, onClose, onSaved }: {
     brand: part?.brand ?? "", shelf: part?.shelf ?? "", cost: part ? texto(part.cost) : "", min: part ? String(part.minStock) : "2",
     taxRate: part?.taxRate == null ? "" : texto(part.taxRate), barcode: "", motos: motos(part),
   });
+  const { parts } = useAppState();
+  const [equivalentes, setEquivalentes] = useState<string[]>(part?.equivalentIds ?? []);
   const [stockAoAbrir] = useState(part?.stock);
   const [erro, setErro] = useState("");
   const [imageUrl, setImageUrl] = useState<string | null>(part?.imageUrl ?? null);
@@ -98,6 +101,7 @@ export function FormPeca({ part, onClose, onSaved }: {
         ...(savedImageUrl !== undefined ? { imageUrl: savedImageUrl } : {}),
       };
       const saved = part ? actions.updatePart(part.id, { ...base, stockBase: stockAoAbrir }) : actions.addPart({ ...base, barcode: f.barcode });
+      actions.definirEquivalentes(saved.id, equivalentes);
       onSaved(`${saved.name} salva`);
       onClose();
     } catch (err) {
@@ -148,7 +152,26 @@ export function FormPeca({ part, onClose, onSaved }: {
           {!part && campo("barcode", "Código de barras")}
           <div className="duas">{campo("taxRate", "Alíquota própria (%)", { inputMode: "decimal", placeholder: "Usar padrão da loja" })}</div>
           <small className="muted">Deixe vazio para herdar a alíquota padrão configurada pela loja.</small>
-          {campo("motos", "Serve em (motos)", { placeholder: "CG 160, Titan 150" })}
+          <label className="campo-form">
+            <span>Serve em (uma moto por linha)</span>
+            <textarea rows={3} value={f.motos} onChange={(e) => setF({ ...f, motos: e.target.value })}
+              placeholder={"Honda CG 160 2016-2024\nHonda Biz 125 2019"} />
+          </label>
+          <label className="campo-form">
+            <span>Peças equivalentes (substituem esta)</span>
+            <select value="" onChange={(e) => e.target.value && setEquivalentes([...equivalentes, e.target.value])}>
+              <option value="">Escolher peça...</option>
+              {parts.filter((p) => p.id !== part?.id && !equivalentes.includes(p.id)).map((p) => (
+                <option key={p.id} value={p.id}>{p.name} · {p.brand}</option>
+              ))}
+            </select>
+          </label>
+          <div className="chips">
+            {parts.filter((p) => equivalentes.includes(p.id)).map((p) => (
+              <button type="button" className="chip" key={p.id} aria-label={`Remover ${p.name}`}
+                onClick={() => setEquivalentes(equivalentes.filter((id) => id !== p.id))}>{p.name} · {p.brand} ×</button>
+            ))}
+          </div>
         </details>
         {erro && <p className="alerta">{erro}</p>}
         <div className="acoes">

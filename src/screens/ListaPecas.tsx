@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type Rea
 import { createPortal } from "react-dom";
 import { brl, marginPct, stockLevel } from "../domain/stock";
 import type { Part } from "../domain/types";
+import { textoAplicacoes } from "../domain/aplicacoes";
 
 export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
   rows: Part[];
@@ -103,7 +104,7 @@ export function ListaPecas({ rows, onEdit, onDelete, renderAction }: {
       </div>
       {rows.map((p, i) => {
         const level = stockLevel(p);
-        const moto = p.applications.map((a) => `${a.make} ${a.model}`.trim()).filter(Boolean).join(", ");
+        const moto = textoAplicacoes(p.applications).join(", ");
         return (
           <div className="pl-row" role="row" key={p.id}>
             <span className="pl-n">{i + 1}</span>

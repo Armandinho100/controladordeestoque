@@ -607,3 +607,5 @@ button, input, select { font: inherit; }
   /* os seis itens do menu precisam caber na largura do celular */
   .nav a { min-width: 0; padding: 8px 0; font-size: 11px; }
 }
+
+.form-peca textarea, .form-peca select { width: 100%; box-sizing: border-box; padding: 10px 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }

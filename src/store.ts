@@ -1,3 +1,4 @@
+import { lerAplicacoes } from "./domain/aplicacoes";
 import { marcarFoto } from "./data/fotos";
 import { useSyncExternalStore } from "react";
 import { seedParts } from "./domain/seed";
@@ -226,9 +227,7 @@ export const actions = {
       price: input.price,
       stock: input.stock,
       minStock,
-      applications: appText
-        ? [{ make: appText, model: "", yearFrom: 1990, yearTo: 2030 }]
-        : [],
+      applications: appText ? lerAplicacoes(appText) : [],
       equivalentIds: [],
       imageUrl: input.imageUrl ?? undefined,
       taxRate: input.taxRate == null ? null : input.taxRate,
@@ -290,9 +289,7 @@ export const actions = {
       // aplica só o que o usuário mudou, sem desfazer vendas feitas enquanto a tela estava aberta
       stock: Math.max(0, current.stock + input.stock - (input.stockBase ?? current.stock)),
       minStock: Math.max(0, Math.floor(input.minStock)),
-      applications: appText
-        ? [{ make: appText, model: "", yearFrom: 1990, yearTo: 2030 }]
-        : current.applications,
+      applications: appText === undefined ? current.applications : lerAplicacoes(appText),
     };
 
     if (current.imageUrl !== updated.imageUrl) marcarFoto(current.imageUrl);
@@ -324,6 +321,24 @@ export const actions = {
     );
 
     return updated;
+  },
+
+  /** Vínculo nos dois sentidos: se A substitui B, B também substitui A. */
+  definirEquivalentes(partId: string, ids: string[]) {
+    const mudadas: Part[] = [];
+    const parts = state.parts.map((p) => {
+      const atual = p.equivalentIds ?? [];
+      const novo = p.id === partId ? ids
+        : ids.includes(p.id) ? [...new Set([...atual, partId])]
+          : atual.filter((id) => id !== partId);
+      if (novo.join() === atual.join()) return p;
+      const mudada = { ...p, equivalentIds: novo };
+      mudadas.push(mudada);
+      return mudada;
+    });
+    if (mudadas.length === 0) return;
+    commit({ ...state, parts });
+    enqueue(upsert("parts", mudadas.map((p) => partRow(p))));
   },
 
   deletePart(partId: string) {

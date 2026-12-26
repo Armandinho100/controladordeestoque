@@ -3,6 +3,7 @@ import { searchParts } from "../domain/search";
 import { stockLevel } from "../domain/stock";
 import type { Part } from "../domain/types";
 import { actions, useAppState } from "../store";
+import { useDono } from "../papel";
 import { Icon } from "../ui";
 import { ChegouMercadoria } from "./ChegouMercadoria";
 import { FormPeca } from "./FormPeca";
@@ -18,6 +19,7 @@ export function Estoque() {
   const [entrada, setEntrada] = useState(false);
   const [aviso, setAviso] = useState("");
   const arquivo = useRef<HTMLInputElement>(null);
+  const dono = useDono();
 
   const avisar = (msg: string) => {
     setAviso(msg);
@@ -71,10 +73,10 @@ export function Estoque() {
     <>
       <div className="topo-tela">
         <h1 className="title">Estoque</h1>
-        <div className="acoes">
+        {dono && <div className="acoes">
           <button className="btn" onClick={() => setEntrada(true)} disabled={parts.length === 0}>Chegou mercadoria</button>
           <button className="pill" onClick={() => setForm("nova")}>+ Nova peça</button>
-        </div>
+        </div>}
       </div>
 
       <section className="stack busca-card">
@@ -92,16 +94,16 @@ export function Estoque() {
         {rows.length === 0 ? (
           <p className="empty">{parts.length === 0 ? "Toque em + Nova peça" : "Nada encontrado"}</p>
         ) : (
-          <ListaPecas rows={rows} onEdit={(p) => setForm(p)} onDelete={excluir} />
+          <ListaPecas rows={rows} onEdit={(p) => setForm(p)} onDelete={excluir} renderAction={dono ? undefined : () => null} />
         )}
       </section>
 
-      <details className="options">
+      {dono && <details className="options">
         <summary>⋯ Backup</summary>
         <button className="btn" onClick={exportar}>Salvar cópia</button>
         <button className="btn" onClick={() => arquivo.current?.click()}>Restaurar cópia</button>
         <input ref={arquivo} type="file" accept="application/json" hidden onChange={importar} />
-      </details>
+      </details>}
 
       {form && <FormPeca part={form === "nova" ? undefined : form} onClose={() => setForm(null)} onSaved={avisar} />}
       {entrada && <ChegouMercadoria parts={parts} onClose={() => setEntrada(false)} onDone={avisar} />}

@@ -1,3 +1,16 @@
-// Por enquanto todo usuário logado é o dono. Quando houver perfis no Supabase (dono e balconista),
-// é só ler o papel aqui: as telas já escondem os números do dono de quem não for dono.
-export const useDono = () => true;
+// Papel do usuário, definido no Supabase (app_metadata.role). Sem perfil = balconista.
+import { useSyncExternalStore } from "react";
+import { supabase, supabaseEnabled } from "./supabase";
+
+let dono = !supabaseEnabled;
+const ouvintes = new Set<() => void>();
+supabase?.auth.onAuthStateChange((_evento, sessao) => {
+  dono = sessao?.user.app_metadata?.role === "dono";
+  ouvintes.forEach((avisar) => avisar());
+});
+
+export const useDono = () =>
+  useSyncExternalStore(
+    (avisar) => { ouvintes.add(avisar); return () => { ouvintes.delete(avisar); }; },
+    () => dono,
+  );

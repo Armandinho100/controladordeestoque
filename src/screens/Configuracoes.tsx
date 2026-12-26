@@ -2,8 +2,10 @@ import { useState, type FormEvent } from "react";
 import { actions, useAppState } from "../store";
 import { lerNumero } from "../domain/num";
 import { supabase } from "../supabase";
+import { useDono } from "../papel";
 
 export function Configuracoes() {
+  const dono = useDono();
   const { taxRate } = useAppState();
   const [value, setValue] = useState(String(taxRate).replace(".", ","));
   const [message, setMessage] = useState("");
@@ -33,6 +35,7 @@ export function Configuracoes() {
       <div className="section-head">
         <div><span className="eyebrow">ADRIAN MOTOS</span><h1>Configurações</h1></div>
       </div>
+      {dono && <>
       <form onSubmit={save} className="config-form">
         <h2>Tributação</h2>
         <p className="muted">Defina a alíquota estimada padrão da loja. Ela será aplicada às peças que não tiverem uma alíquota própria.</p>
@@ -42,6 +45,7 @@ export function Configuracoes() {
         <button className="btn btn-primary" type="submit">Salvar alíquota</button>
       </form>
       <div className="config-note"><strong>Alíquota por peça</strong><p className="muted">No cadastro ou edição de uma peça, abra “Mais detalhes” e preencha “Alíquota própria (%)”. Deixe vazio para usar a alíquota padrão da loja.</p></div>
+      </>}
       {supabase && (
         <div className="config-note">
           <strong>Conta</strong>

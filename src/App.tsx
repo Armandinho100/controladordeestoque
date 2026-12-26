@@ -11,6 +11,7 @@ import { LoginScreen } from "./screens/Login";
 import { Logo } from "./Logo";
 import { loja } from "./loja";
 import { Icon } from "./ui";
+import { useDono } from "./papel";
 
 const ROUTES = [
   { id: "balcao", label: "Balcão", icon: <Icon.Cart /> },
@@ -43,7 +44,10 @@ function useOnline() {
 }
 
 export function App() {
-  const [route, setRoute] = useState<RouteId>(fromHash);
+  const [rota, setRoute] = useState<RouteId>(fromHash);
+  const dono = useDono();
+  const menu = ROUTES.filter((item) => dono || (item.id !== "painel" && item.id !== "contar"));
+  const route = menu.some((item) => item.id === rota) ? rota : "balcao";
   const online = useOnline();
   const sync = useSyncExternalStore(onStatus, getStatus);
   const [authChecked, setAuthChecked] = useState(!supabaseEnabled);
@@ -124,7 +128,7 @@ export function App() {
     <header className="topbar">
       <div className="brand"><Logo height={46} /></div>
       <nav className="nav" aria-label="Principal">
-        {ROUTES.map((item) => <a key={item.id} href={`#/${item.id}`} aria-current={route === item.id ? "page" : undefined}>
+        {menu.map((item) => <a key={item.id} href={`#/${item.id}`} aria-current={route === item.id ? "page" : undefined}>
           {item.icon}{item.label}
         </a>)}
       </nav>

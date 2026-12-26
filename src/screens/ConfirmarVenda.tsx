@@ -1,3 +1,4 @@
+import { useDono } from "../papel";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { brl, round2 } from "../domain/stock";
 import type { Part } from "../domain/types";
@@ -15,6 +16,7 @@ export function ConfirmarVenda({ lines, payment, onConfirm, onClose, defaultTaxR
     Object.fromEntries(lines.map((l) => [l.part.id, l.part.price.toFixed(2).replace(".", ",")])),
   );
   // total digitado pelo funcionário (ou vindo do %); null = soma das peças
+  const dono = useDono();
   const [novoTotal, setNovoTotal] = useState<number | null>(null);
   // texto do campo que está sendo digitado, para não reformatar no meio da digitação
   const [digitando, setDigitando] = useState<{ campo: "pct" | "total"; texto: string } | null>(null);
@@ -72,7 +74,7 @@ export function ConfirmarVenda({ lines, payment, onConfirm, onClose, defaultTaxR
             <span>
               <strong>{i.qty}x {i.part.name}</strong>
               <small>Tabela {brl(i.part.price)}</small>
-              {i.price > 0 && i.price < i.part.cost && <small className="alerta">Abaixo do custo</small>}
+              {dono && i.price > 0 && i.price < i.part.cost && <small className="alerta">Abaixo do custo</small>}
             </span>
             <span className="campo">
               R$
@@ -115,10 +117,12 @@ export function ConfirmarVenda({ lines, payment, onConfirm, onClose, defaultTaxR
         </div>
         <div className="resumo">
           <div><small>Total · {payment}</small><b>{brl(total)}</b></div>
-          <div><small>Imposto estimado (incluído no preço)</small><b>{brl(estimatedTax)}</b></div>
-          <div className={profit < 0 ? "prejuizo" : "lucro"}>
-            <small>{profit < 0 ? "Prejuízo" : "Lucro"}</small><b>{brl(Math.abs(profit))}</b>
-          </div>
+          {dono && <>
+            <div><small>Imposto estimado (incluído no preço)</small><b>{brl(estimatedTax)}</b></div>
+            <div className={profit < 0 ? "prejuizo" : "lucro"}>
+              <small>{profit < 0 ? "Prejuízo" : "Lucro"}</small><b>{brl(Math.abs(profit))}</b>
+            </div>
+          </>}
         </div>
         <div className="acoes">
           <button type="button" className="btn" onClick={onClose}>Voltar</button>
