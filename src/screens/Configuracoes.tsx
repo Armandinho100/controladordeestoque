@@ -2,10 +2,11 @@ import { useState, type FormEvent } from "react";
 import { actions, useAppState } from "../store";
 import { lerNumero } from "../domain/num";
 import { supabase } from "../supabase";
-import { useDono } from "../papel";
+import { useDono, useEmail } from "../papel";
 
 export function Configuracoes() {
   const dono = useDono();
+  const email = useEmail();
   const { taxRate } = useAppState();
   const [value, setValue] = useState(String(taxRate).replace(".", ","));
   const [message, setMessage] = useState("");
@@ -49,6 +50,7 @@ export function Configuracoes() {
       {supabase && (
         <div className="config-note">
           <strong>Conta</strong>
+          <p>Você entrou como <strong>{dono ? "Dono" : "Balconista"}</strong><br />{email}</p>
           <p className="muted">A alíquota padrão vale só para este aparelho.</p>
           <button type="button" className="btn" onClick={() => void supabase?.auth.signOut()}>Sair da conta</button>
         </div>

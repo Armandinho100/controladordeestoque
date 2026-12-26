@@ -126,7 +126,7 @@ export function App() {
 
   return <div className="app">
     <header className="topbar">
-      <div className="brand"><Logo height={46} /></div>
+      <div className="brand"><Logo height={46} />{supabaseEnabled && <span className="papel">{dono ? "Dono" : "Balconista"}</span>}</div>
       <nav className="nav" aria-label="Principal">
         {menu.map((item) => <a key={item.id} href={`#/${item.id}`} aria-current={route === item.id ? "page" : undefined}>
           {item.icon}{item.label}
