@@ -609,3 +609,15 @@ button, input, select { font: inherit; }
 }
 
 .form-peca textarea, .form-peca select { width: 100%; box-sizing: border-box; padding: 10px 12px; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+
+/* celular: menu em partes iguais e tela mais enxuta */
+@media (max-width: 900px) {
+  .nav { overflow: hidden; }
+  .nav a { flex: 1 1 0; min-width: 0; padding: 6px 0; height: 62px; font-size: 11px; border-radius: 0; }
+  .title { font-size: 20px; }
+  .topo-tela .acoes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+  .topo-tela .acoes > * { justify-content: center; min-height: 44px; padding: 8px 10px; font-size: 14px; }
+  .busca-card .chips { flex-wrap: nowrap; gap: 6px; }
+  .busca-card .chip { flex: 1; justify-content: center; min-height: 36px; padding: 6px 8px; font-size: 13px; white-space: nowrap; }
+  .busca-card .search input { font-size: 16px; }
+}

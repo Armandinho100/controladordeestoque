@@ -6,7 +6,7 @@ const MARCAS = ["honda", "yamaha", "suzuki", "kawasaki", "shineray", "dafra", "h
 /** Uma moto por linha (ou separadas por vírgula): "Honda CG 160 2016-2024", "Biz 125 2019". */
 export const lerAplicacoes = (texto: string): Vehicle[] =>
   texto.split(/[\n,;]+/).map((l) => l.trim()).filter(Boolean).map((linha) => {
-    const anos = linha.match(/\s((?:19|20)\d{2})(?:\s*(?:-|a|até)\s*((?:19|20)\d{2}))?$/i);
+    const anos = linha.match(/\s((?:19|20)\d{2})(?:\s*(?:-|\/|a|até)\s*((?:19|20)\d{2}))?$/i);
     const nome = anos ? linha.slice(0, anos.index).trim() : linha;
     const [primeira, ...resto] = nome.split(/\s+/);
     const temMarca = resto.length > 0 && MARCAS.includes(primeira.toLowerCase());

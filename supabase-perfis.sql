@@ -1,6 +1,6 @@
--- Perfis de dono e balconista. Troque o e-mail e rode o arquivo inteiro no SQL Editor.
+-- Perfis de dono e balconista. Rode o arquivo inteiro no SQL Editor.
 do $$
-declare email_dono text := 'EMAIL_DO_DONO';
+declare email_dono text := 'armandofurtado3@gmail.com';
 begin
   if not exists (select 1 from auth.users where lower(email) = lower(email_dono)) then
     raise exception 'Nenhum usuário com o e-mail %', email_dono;
