@@ -3,6 +3,7 @@ import { actions, useAppState } from "../store";
 import { lerNumero } from "../domain/num";
 import { supabase } from "../supabase";
 import { useDono, useEmail } from "../papel";
+import { Equipe } from "./Equipe";
 
 export function Configuracoes() {
   const dono = useDono();
@@ -47,6 +48,7 @@ export function Configuracoes() {
       </form>
       <div className="config-note"><strong>Alíquota por peça</strong><p className="muted">No cadastro ou edição de uma peça, abra “Mais detalhes” e preencha “Alíquota própria (%)”. Deixe vazio para usar a alíquota padrão da loja.</p></div>
       </>}
+      {dono && supabase && <Equipe />}
       {supabase && (
         <div className="config-note">
           <strong>Conta</strong>
