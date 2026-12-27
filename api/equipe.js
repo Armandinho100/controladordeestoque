@@ -3,10 +3,10 @@ import { createClient } from "@supabase/supabase-js";
 
 const BLOQUEIO = "876000h"; // cerca de 100 anos
 
-export default async function handler(req: any, res: any) {
+export default async function handler(req, res) {
   const url = process.env.VITE_SUPABASE_URL;
   const chave = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const falha = (codigo: number, erro: string) => res.status(codigo).json({ erro });
+  const falha = (codigo, erro) => res.status(codigo).json({ erro });
   if (!url || !chave) return falha(500, "Falta configurar SUPABASE_SERVICE_ROLE_KEY na Vercel.");
 
   const admin = createClient(url, chave, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -18,7 +18,7 @@ export default async function handler(req: any, res: any) {
     const { data, error } = await admin.auth.admin.listUsers({ perPage: 200 });
     if (error) return falha(400, error.message);
     return res.status(200).json({
-      equipe: data.users.map((u: any) => ({
+      equipe: data.users.map((u) => ({
         id: u.id,
         email: u.email,
         nome: u.user_metadata?.nome ?? "",
